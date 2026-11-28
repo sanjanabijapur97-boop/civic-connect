@@ -55,6 +55,10 @@ function prependRecentComplaint(complaint) {
         ? ` &middot; <span class="coords-inline">${Number(complaint.latitude).toFixed(5)}, ${Number(complaint.longitude).toFixed(5)}</span> &middot; <a href="${escapeHtml(buildOsmUrl(complaint.latitude, complaint.longitude))}" target="_blank" rel="noopener noreferrer">View on Map</a>`
         : "";
 
+    const latestUpdate = complaint.latest_update_note
+        ? `<p class="latest-update-line"><strong>Latest Update:</strong> ${escapeHtml(complaint.latest_update_note)} <span>(${escapeHtml((complaint.latest_update_at || complaint.updated_at || "").slice(0, 16))})</span></p>`
+        : "";
+
     const article = document.createElement("article");
     article.className = "complaint-row";
     article.innerHTML = `
@@ -63,11 +67,18 @@ function prependRecentComplaint(complaint) {
                 <span class="complaint-code">${escapeHtml(complaint.complaint_code)}</span>
                 <span class="category-chip">${escapeHtml(complaint.category)}</span>
                 <span class="status-badge status-${statusSlug(complaint.status)}">${escapeHtml(complaint.status)}</span>
+                <span class="dept-chip">Dept: ${escapeHtml(complaint.department_name || "Pending Assignment")}</span>
             </div>
             <h3>${escapeHtml(complaint.title)}</h3>
             <p class="complaint-location">${escapeHtml(complaint.location_text)}${coordsMarkup}</p>
+            ${latestUpdate}
         </div>
-        <div class="complaint-row-date">${escapeHtml((complaint.created_at || "").slice(0, 16))}</div>
+        <div class="complaint-row-actions">
+            <span class="complaint-row-date">Updated: ${escapeHtml((complaint.updated_at || "").slice(0, 16))}</span>
+            <button type="button" class="btn btn-outline btn-sm citizen-history-btn" data-complaint-id="${complaint.id}">
+                Status History
+            </button>
+        </div>
     `;
     listEl.prepend(article);
 
@@ -131,8 +142,9 @@ function renderComplaintsGrid(complaints) {
             const thumbHtml = item.photo_url
                 ? `<div class="complaint-thumb"><img src="${escapeHtml(item.photo_url)}" alt="Complaint evidence for ${escapeHtml(item.complaint_code)}"></div>`
                 : "";
-            const deptHtml = item.department_name
-                ? `<span>Department: <strong>${escapeHtml(item.department_name)}</strong></span>`
+            const deptName = item.department_name || "Pending Assignment";
+            const latestUpdateHtml = item.latest_update_note
+                ? `<p class="latest-update-line"><strong>Latest Update:</strong> ${escapeHtml(item.latest_update_note)}</p>`
                 : "";
             const resolutionHtml = item.resolution_note
                 ? `<div class="resolution-box"><strong>Resolution Note:</strong> ${escapeHtml(item.resolution_note)}</div>`
@@ -153,10 +165,16 @@ function renderComplaintsGrid(complaints) {
                     <p class="complaint-desc">${escapeHtml(item.description)}</p>
                     ${thumbHtml}
                     <div class="complaint-footer">
-                        <span>Submitted: ${escapeHtml((item.created_at || "").slice(0, 16))}</span>
-                        ${deptHtml}
+                        <span>Department: <strong>${escapeHtml(deptName)}</strong></span>
+                        <span>Updated: ${escapeHtml((item.latest_update_at || item.updated_at || "").slice(0, 16))}</span>
                     </div>
+                    ${latestUpdateHtml}
                     ${resolutionHtml}
+                    <div class="card-actions">
+                        <button type="button" class="btn btn-secondary btn-sm citizen-history-btn" data-complaint-id="${item.id}">
+                            View Status History
+                        </button>
+                    </div>
                 </article>
             `;
         })
@@ -439,4 +457,123 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (statusFilter) statusFilter.addEventListener("change", applyFilters);
     if (categoryFilter) categoryFilter.addEventListener("change", applyFilters);
+
+    // Citizen Complaint Detail & Status History Modal
+    const detailModal = document.getElementById("citizen-detail-modal");
+    const closeDetailBtn = document.getElementById("citizen-close-modal-btn");
+    let citizenDetailMap = null;
+    let citizenDetailMarker = null;
+
+    function openCitizenDetailModal(complaint) {
+        if (!detailModal) return;
+        document.getElementById("citizen-modal-code").textContent = complaint.complaint_code;
+        const badge = document.getElementById("citizen-modal-status");
+        badge.textContent = complaint.status;
+        badge.className = `status-badge status-${statusSlug(complaint.status)}`;
+
+        document.getElementById("citizen-modal-title").textContent = complaint.title;
+        document.getElementById("citizen-modal-category").textContent = complaint.category;
+        document.getElementById("citizen-modal-department").textContent =
+            complaint.department_name || "Pending Assignment";
+        document.getElementById("citizen-modal-location").textContent = complaint.location_text;
+        document.getElementById("citizen-modal-created-at").textContent = (complaint.created_at || "").slice(0, 16);
+        document.getElementById("citizen-modal-updated-at").textContent = (complaint.updated_at || "").slice(0, 16);
+        document.getElementById("citizen-modal-description").textContent = complaint.description;
+
+        const hasCoords =
+            complaint.latitude !== null &&
+            complaint.latitude !== undefined &&
+            complaint.longitude !== null &&
+            complaint.longitude !== undefined;
+        const coordsSpan = document.getElementById("citizen-modal-coordinates");
+        const mapBlock = document.getElementById("citizen-modal-map-block");
+        const viewMapLink = document.getElementById("citizen-modal-view-on-map");
+        const mapEl = document.getElementById("citizen-detail-map");
+
+        if (hasCoords) {
+            const nLat = Number(complaint.latitude);
+            const nLng = Number(complaint.longitude);
+            coordsSpan.textContent = `${nLat.toFixed(6)}, ${nLng.toFixed(6)}`;
+            viewMapLink.href = buildOsmUrl(nLat, nLng);
+            mapBlock.classList.remove("hidden");
+
+            if (mapEl && typeof L !== "undefined") {
+                if (!citizenDetailMap) {
+                    citizenDetailMap = L.map(mapEl).setView([nLat, nLng], 15);
+                    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+                        maxZoom: 19,
+                        attribution: "&copy; OpenStreetMap contributors",
+                    }).addTo(citizenDetailMap);
+                    citizenDetailMarker = L.marker([nLat, nLng]).addTo(citizenDetailMap);
+                } else {
+                    citizenDetailMap.setView([nLat, nLng], 15);
+                    citizenDetailMarker.setLatLng([nLat, nLng]);
+                }
+            }
+        } else {
+            coordsSpan.textContent = "Not provided";
+            mapBlock.classList.add("hidden");
+        }
+
+        const imgBlock = document.getElementById("citizen-modal-image-block");
+        const imgEl = document.getElementById("citizen-modal-image");
+        if (complaint.photo_url) {
+            imgEl.src = complaint.photo_url;
+            imgBlock.classList.remove("hidden");
+        } else {
+            imgEl.removeAttribute("src");
+            imgBlock.classList.add("hidden");
+        }
+
+        const resBox = document.getElementById("citizen-modal-resolution");
+        const resText = document.getElementById("citizen-modal-resolution-text");
+        if (complaint.resolution_note) {
+            resText.textContent = complaint.resolution_note;
+            resBox.classList.remove("hidden");
+        } else {
+            resText.textContent = "";
+            resBox.classList.add("hidden");
+        }
+
+        const historyList = document.getElementById("citizen-modal-history");
+        const history = complaint.status_history || [];
+        historyList.innerHTML = history.length
+            ? history
+                  .map(
+                      (entry) => `
+                    <li>
+                        <strong>${escapeHtml(entry.new_status)}</strong>
+                        <span>&middot; ${escapeHtml((entry.changed_at || "").slice(0, 16))}</span>
+                        <span>by ${escapeHtml(entry.changed_by_name)}</span>
+                        ${entry.note ? `<div class="table-sub">${escapeHtml(entry.note)}</div>` : ""}
+                    </li>
+                `
+                  )
+                  .join("")
+            : "<li>No status history recorded.</li>";
+
+        detailModal.classList.remove("hidden");
+        if (hasCoords && citizenDetailMap) {
+            setTimeout(() => citizenDetailMap.invalidateSize(), 100);
+        }
+    }
+
+    document.addEventListener("click", async (event) => {
+        const btn = event.target.closest(".citizen-history-btn");
+        if (!btn) return;
+        const complaintId = btn.dataset.complaintId;
+        const response = await fetch(`/api/citizen/complaints/${complaintId}`);
+        if (!response.ok) return;
+        const data = await response.json();
+        if (data.complaint) openCitizenDetailModal(data.complaint);
+    });
+
+    if (closeDetailBtn && detailModal) {
+        closeDetailBtn.addEventListener("click", () => {
+            detailModal.classList.add("hidden");
+        });
+        detailModal.addEventListener("click", (event) => {
+            if (event.target === detailModal) detailModal.classList.add("hidden");
+        });
+    }
 });

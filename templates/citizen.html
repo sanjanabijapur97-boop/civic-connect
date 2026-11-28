@@ -183,6 +183,7 @@
                             <span class="complaint-code">{{ item.complaint_code }}</span>
                             <span class="category-chip">{{ item.category }}</span>
                             <span class="status-badge status-{{ item.status | lower | replace(' ', '-') }}">{{ item.status }}</span>
+                            <span class="dept-chip">Dept: {{ item.department_name or "Pending Assignment" }}</span>
                         </div>
                         <h3>{{ item.title }}</h3>
                         <p class="complaint-location">
@@ -198,8 +199,23 @@
                                 >View on Map</a>
                             {% endif %}
                         </p>
+                        {% if item.latest_update_note %}
+                            <p class="latest-update-line">
+                                <strong>Latest Update:</strong> {{ item.latest_update_note }}
+                                <span>({{ (item.latest_update_at or item.updated_at)[:16] }})</span>
+                            </p>
+                        {% endif %}
                     </div>
-                    <div class="complaint-row-date">{{ item.created_at[:16] }}</div>
+                    <div class="complaint-row-actions">
+                        <span class="complaint-row-date">Updated: {{ item.updated_at[:16] }}</span>
+                        <button
+                            type="button"
+                            class="btn btn-outline btn-sm citizen-history-btn"
+                            data-complaint-id="{{ item.id }}"
+                        >
+                            Status History
+                        </button>
+                    </div>
                 </article>
             {% endfor %}
         {% else %}
@@ -210,6 +226,8 @@
         {% endif %}
     </div>
 </section>
+
+{% include "_citizen_detail_modal.html" %}
 {% endblock %}
 
 {% block scripts %}

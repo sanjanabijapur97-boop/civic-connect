@@ -158,6 +158,10 @@ def serialize_complaint(row: sqlite3.Row) -> dict:
         payload["citizen_email"] = row["citizen_email"]
     if "citizen_uid" in keys:
         payload["citizen_uid"] = row["citizen_uid"]
+    if "latest_update_note" in keys:
+        payload["latest_update_note"] = row["latest_update_note"]
+    if "latest_update_at" in keys:
+        payload["latest_update_at"] = row["latest_update_at"]
     return payload
 
 
@@ -189,9 +193,25 @@ def get_citizen_complaints(
     status_filter: Optional[str] = None,
     category_filter: Optional[str] = None,
 ) -> list[dict]:
-    """Fetch all complaints belonging to `citizen_id`, optionally filtered."""
+    """Fetch all complaints belonging to `citizen_id`, including latest status update."""
     query = """
-        SELECT c.*, d.name AS department_name
+        SELECT
+            c.*,
+            d.name AS department_name,
+            (
+                SELECT h.note
+                FROM complaint_status_history h
+                WHERE h.complaint_id = c.id
+                ORDER BY h.id DESC
+                LIMIT 1
+            ) AS latest_update_note,
+            (
+                SELECT h.changed_at
+                FROM complaint_status_history h
+                WHERE h.complaint_id = c.id
+                ORDER BY h.id DESC
+                LIMIT 1
+            ) AS latest_update_at
         FROM complaints c
         LEFT JOIN departments d ON d.id = c.department_id
         WHERE c.citizen_id = ?
@@ -206,9 +226,26 @@ def get_citizen_complaints(
         query += " AND c.category = ?"
         params.append(category_filter)
 
-    query += " ORDER BY c.created_at DESC, c.id DESC"
+    query += " ORDER BY c.updated_at DESC, c.id DESC"
     rows = conn.execute(query, params).fetchall()
     return [serialize_complaint(row) for row in rows]
+
+
+def get_citizen_complaint_detail(
+    conn: sqlite3.Connection,
+    complaint_id: int,
+    citizen_id: int,
+) -> dict:
+    """Return full complaint detail and status history if owned by `citizen_id`."""
+    row = conn.execute(
+        "SELECT id, citizen_id FROM complaints WHERE id = ?",
+        (complaint_id,),
+    ).fetchone()
+    if row is None:
+        raise LookupError("Complaint not found.")
+    if row["citizen_id"] != citizen_id:
+        raise PermissionError("Forbidden: you can only view your own complaints.")
+    return get_complaint_detail(conn, complaint_id)
 
 
 def get_admin_complaint_summary(conn: sqlite3.Connection) -> dict:
@@ -674,6 +711,22 @@ def _seed_defaults(conn: sqlite3.Connection) -> None:
                 "Civic Administrator",
                 admin_email,
                 generate_password_hash(admin_password),
+            ),
+        )
+
+    demo_citizen_email = os.environ.get("CIVIC_CITIZEN_EMAIL", "citizen@civicconnect.local").strip().lower()
+    demo_citizen_password = os.environ.get("CIVIC_CITIZEN_PASSWORD", "Citizen@123")
+    if get_user_by_email(conn, demo_citizen_email) is None:
+        conn.execute(
+            """
+            INSERT INTO users (user_uid, full_name, email, password_hash, role, department_id)
+            VALUES (?, ?, ?, ?, 'citizen', NULL)
+            """,
+            (
+                generate_unique_user_id(conn, "citizen"),
+                "Sample Citizen",
+                demo_citizen_email,
+                generate_password_hash(demo_citizen_password),
             ),
         )
 

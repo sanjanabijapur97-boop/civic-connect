@@ -90,16 +90,28 @@
                 {% endif %}
 
                 <div class="complaint-footer">
-                    <span>Submitted: {{ item.created_at[:16] }}</span>
-                    {% if item.department_name %}
-                        <span>Department: <strong>{{ item.department_name }}</strong></span>
-                    {% endif %}
+                    <span>Department: <strong>{{ item.department_name or "Pending Assignment" }}</strong></span>
+                    <span>Updated: {{ (item.latest_update_at or item.updated_at)[:16] }}</span>
                 </div>
+                {% if item.latest_update_note %}
+                    <p class="latest-update-line">
+                        <strong>Latest Update:</strong> {{ item.latest_update_note }}
+                    </p>
+                {% endif %}
                 {% if item.resolution_note %}
                     <div class="resolution-box">
                         <strong>Resolution Note:</strong> {{ item.resolution_note }}
                     </div>
                 {% endif %}
+                <div class="card-actions">
+                    <button
+                        type="button"
+                        class="btn btn-secondary btn-sm citizen-history-btn"
+                        data-complaint-id="{{ item.id }}"
+                    >
+                        View Status History
+                    </button>
+                </div>
             </article>
         {% endfor %}
     {% else %}
@@ -110,6 +122,8 @@
         </div>
     {% endif %}
 </section>
+
+{% include "_citizen_detail_modal.html" %}
 {% endblock %}
 
 {% block scripts %}

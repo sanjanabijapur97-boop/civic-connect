@@ -796,3 +796,25 @@ body {
     font-size: 0.82rem;
     color: var(--text);
 }
+
+.dept-chip {
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: #f1f5f9;
+    color: #334155;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+}
+
+.latest-update-line {
+    margin-top: 0.35rem;
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+
+.complaint-row-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.45rem;
+}

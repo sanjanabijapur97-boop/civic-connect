@@ -25,6 +25,7 @@ from db import (
     generate_unique_user_id,
     get_admin_complaint_summary,
     get_all_complaints,
+    get_citizen_complaint_detail,
     get_citizen_complaint_summary,
     get_citizen_complaints,
     get_complaint_detail,
@@ -454,7 +455,23 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
 
         created_row = conn.execute(
             """
-            SELECT c.*, d.name AS department_name
+            SELECT
+                c.*,
+                d.name AS department_name,
+                (
+                    SELECT h.note
+                    FROM complaint_status_history h
+                    WHERE h.complaint_id = c.id
+                    ORDER BY h.id DESC
+                    LIMIT 1
+                ) AS latest_update_note,
+                (
+                    SELECT h.changed_at
+                    FROM complaint_status_history h
+                    WHERE h.complaint_id = c.id
+                    ORDER BY h.id DESC
+                    LIMIT 1
+                ) AS latest_update_at
             FROM complaints c
             LEFT JOIN departments d ON d.id = c.department_id
             WHERE c.id = ?
@@ -472,6 +489,17 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             ),
             201,
         )
+
+    @app.route("/api/citizen/complaints/<int:complaint_id>", methods=["GET"])
+    @require_role("citizen", is_api=True)
+    def api_citizen_complaint_detail(complaint_id: int):
+        try:
+            detail = get_citizen_complaint_detail(get_db(), complaint_id, g.user["id"])
+        except LookupError as exc:
+            return jsonify({"error": str(exc)}), 404
+        except PermissionError as exc:
+            return jsonify({"error": str(exc)}), 403
+        return jsonify({"complaint": detail}), 200
 
     # ------------------------------------------------------------------
     # Administrator Complaint Review & Assignment API Routes
