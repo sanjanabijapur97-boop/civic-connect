@@ -11,9 +11,19 @@
         <p class="login-help">Use an email provisioned for this role. Accounts are managed by the Civic Connect administrator.</p>
     {% endif %}
 
-    <div id="auth-message" class="alert hidden" role="alert"></div>
+    {% if active_role %}
+        <div class="alert error" role="status">
+            You are currently signed in as {{ active_role | title }}. Sign out before switching accounts.
+            <a href="{{ url_for('logout_page') }}">Sign out</a>
+        </div>
+    {% endif %}
 
-    <form id="login-form" data-endpoint="{{ login_endpoint }}">
+    <div id="auth-message" class="alert hidden" role="alert"></div>
+    {% if login_error %}
+        <div class="alert error" role="alert">Incorrect email or password. Check that you are using the right role portal.</div>
+    {% endif %}
+
+    <form id="login-form" action="{{ login_endpoint }}" method="post" data-endpoint="{{ login_endpoint }}">
         <div class="form-group">
             <label for="email">Email Address</label>
             <input type="email" id="email" name="email" required maxlength="254" placeholder="you@example.com" autocomplete="email">

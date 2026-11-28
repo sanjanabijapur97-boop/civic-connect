@@ -292,8 +292,9 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
             "/api/auth/admin/login",
             data={"email": " Administrator@Sample.gov ", "password": "NewAdminPass123"},
         )
-        self.assertEqual(admin_response.status_code, 200)
-        self.assertEqual(admin_response.get_json()["user"]["role"], "admin")
+        self.assertEqual(admin_response.status_code, 302)
+        self.assertEqual(admin_response.location, "/admin")
+        self.assertEqual(client.get("/api/auth/me").get_json()["user"]["role"], "admin")
 
         client.post("/api/auth/logout")
         staff_response = client.post(
@@ -350,9 +351,11 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
         ):
             page = anonymous.get(path)
             self.assertEqual(page.status_code, 200)
-            self.assertIn('name="email"', page.get_data(as_text=True))
-            self.assertIn('name="password"', page.get_data(as_text=True))
-            self.assertIn(f'data-endpoint="{endpoint}"', page.get_data(as_text=True))
+            page_html = page.get_data(as_text=True)
+            self.assertIn('name="email"', page_html)
+            self.assertIn('name="password"', page_html)
+            self.assertIn(f'action="{endpoint}" method="post"', page_html)
+            self.assertIn(f'data-endpoint="{endpoint}"', page_html)
 
         citizen = self.app.test_client()
         citizen.post(
@@ -369,6 +372,11 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
         self.assertEqual(citizen.get("/citizen").status_code, 200)
         self.assertEqual(citizen.get("/admin").status_code, 302)
         self.assertEqual(citizen.get("/admin").location, "/citizen")
+        # A logged-in citizen can still open the separate admin portal to switch accounts.
+        admin_portal = citizen.get("/admin/login")
+        self.assertEqual(admin_portal.status_code, 200)
+        self.assertIn("Administrator Login", admin_portal.get_data(as_text=True))
+        self.assertIn("Sign out before switching accounts", admin_portal.get_data(as_text=True))
         self.assertEqual(
             citizen.post(
                 "/api/auth/admin/login",

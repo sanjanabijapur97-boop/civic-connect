@@ -194,31 +194,34 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
         if not isinstance(password, str):
             password = ""
 
+        def login_error(message: str, status: int):
+            if request.is_json:
+                return jsonify({"error": message}), status
+            return redirect(url_for(ROLE_LOGIN_ENDPOINT[expected_role], error="invalid"))
+
         if not email or not password or len(email) > 254 or len(password) > 1024:
-            return jsonify({"error": "Email and password are required."}), 400
+            return login_error("Email and password are required.", 400)
 
         user = get_user_by_email(get_db(), email)
         if user is None or not check_password_hash(user["password_hash"], password):
-            return jsonify({"error": "Invalid email or password."}), 401
+            return login_error("Invalid email or password.", 401)
 
         if user["role"] != expected_role:
-            return (
-                jsonify(
-                    {
-                        "error": f"This login portal is for {expected_role} accounts only."
-                    }
-                ),
-                403,
+            return login_error(
+                f"This login portal is for {expected_role} accounts only.", 403
             )
 
         user_dict = serialize_user(user)
         _start_user_session(user_dict)
+        redirect_url = url_for(ROLE_DASHBOARD_ENDPOINT[expected_role])
+        if not request.is_json:
+            return redirect(redirect_url)
         return (
             jsonify(
                 {
                     "message": "Login successful.",
                     "user": user_dict,
-                    "redirect_url": url_for(ROLE_DASHBOARD_ENDPOINT[expected_role]),
+                    "redirect_url": redirect_url,
                 }
             ),
             200,
@@ -235,7 +238,7 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
 
     @app.route("/login")
     def citizen_login_page():
-        if g.user is not None:
+        if g.user is not None and g.user["role"] == "citizen":
             return redirect(url_for(ROLE_DASHBOARD_ENDPOINT[g.user["role"]]))
         return render_template(
             "portal_login.html",
@@ -243,6 +246,8 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             portal_subtitle="Sign in with your Citizen account to submit and track complaints.",
             login_endpoint=url_for("api_citizen_login"),
             portal_role="citizen",
+            login_error=request.args.get("error") == "invalid",
+            active_role=getattr(g, "user", None)["role"] if g.user else None,
         )
 
     @app.route("/register")
@@ -253,7 +258,7 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
 
     @app.route("/admin/login")
     def admin_login_page():
-        if g.user is not None:
+        if g.user is not None and g.user["role"] == "admin":
             return redirect(url_for(ROLE_DASHBOARD_ENDPOINT[g.user["role"]]))
         return render_template(
             "portal_login.html",
@@ -261,11 +266,13 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             portal_subtitle="Restricted access for Civic Connect Administrators.",
             login_endpoint=url_for("api_admin_login"),
             portal_role="admin",
+            login_error=request.args.get("error") == "invalid",
+            active_role=getattr(g, "user", None)["role"] if g.user else None,
         )
 
     @app.route("/staff/login")
     def staff_login_page():
-        if g.user is not None:
+        if g.user is not None and g.user["role"] == "staff":
             return redirect(url_for(ROLE_DASHBOARD_ENDPOINT[g.user["role"]]))
         return render_template(
             "portal_login.html",
@@ -273,6 +280,8 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             portal_subtitle="Sign in with your assigned department credentials.",
             login_endpoint=url_for("api_staff_login"),
             portal_role="staff",
+            login_error=request.args.get("error") == "invalid",
+            active_role=getattr(g, "user", None)["role"] if g.user else None,
         )
 
     @app.route("/logout")
