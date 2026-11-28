@@ -1,6 +1,7 @@
 import os
 import secrets
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -8,6 +9,14 @@ from flask import current_app, g
 from werkzeug.security import generate_password_hash
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
+
+ALLOWED_CATEGORIES = (
+    "Public Transport",
+    "Sanitation",
+    "Electricity",
+    "Water",
+    "Other",
+)
 
 DEFAULT_DEPARTMENTS = [
     ("Public Transport", "Buses, transit stops, traffic signals, and commuting infrastructure."),
@@ -67,6 +76,19 @@ def generate_unique_user_id(conn: sqlite3.Connection, role: str) -> str:
             return candidate
 
 
+def generate_unique_complaint_code(conn: sqlite3.Connection) -> str:
+    """Generate a collision-checked unique complaint tracking ID (e.g. CC-2026-A1B2C3)."""
+    year = datetime.now(timezone.utc).year
+    while True:
+        candidate = f"CC-{year}-{secrets.token_hex(3).upper()}"
+        exists = conn.execute(
+            "SELECT 1 FROM complaints WHERE complaint_code = ?",
+            (candidate,),
+        ).fetchone()
+        if exists is None:
+            return candidate
+
+
 def get_user_by_email(conn: sqlite3.Connection, email: str) -> Optional[sqlite3.Row]:
     """Fetch a user row (including department name) by normalized email."""
     return conn.execute(
@@ -105,6 +127,138 @@ def serialize_user(row: sqlite3.Row) -> dict:
         "department_name": row["department_name"],
         "created_at": row["created_at"],
     }
+
+
+def serialize_complaint(row: sqlite3.Row) -> dict:
+    """Convert a SQLite complaint row to a JSON-ready dictionary."""
+    photo_path = row["photo_path"]
+    return {
+        "id": row["id"],
+        "complaint_code": row["complaint_code"],
+        "citizen_id": row["citizen_id"],
+        "title": row["title"],
+        "category": row["category"],
+        "description": row["description"],
+        "photo_path": photo_path,
+        "photo_url": f"/uploads/{photo_path}" if photo_path else None,
+        "location_text": row["location_text"],
+        "latitude": row["latitude"],
+        "longitude": row["longitude"],
+        "status": row["status"],
+        "department_id": row["department_id"],
+        "department_name": row["department_name"] if "department_name" in row.keys() else None,
+        "resolution_note": row["resolution_note"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def get_citizen_complaint_summary(conn: sqlite3.Connection, citizen_id: int) -> dict:
+    """Return complaint counts by bucket for a specific citizen from SQLite."""
+    row = conn.execute(
+        """
+        SELECT
+            COUNT(*) AS total,
+            COALESCE(SUM(CASE WHEN status IN ('Pending Review', 'Assigned') THEN 1 ELSE 0 END), 0) AS pending,
+            COALESCE(SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END), 0) AS in_progress,
+            COALESCE(SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END), 0) AS resolved
+        FROM complaints
+        WHERE citizen_id = ?
+        """,
+        (citizen_id,),
+    ).fetchone()
+    return {
+        "total": row["total"],
+        "pending": row["pending"],
+        "in_progress": row["in_progress"],
+        "resolved": row["resolved"],
+    }
+
+
+def get_citizen_complaints(
+    conn: sqlite3.Connection,
+    citizen_id: int,
+    status_filter: Optional[str] = None,
+    category_filter: Optional[str] = None,
+) -> list[dict]:
+    """Fetch all complaints belonging to `citizen_id`, optionally filtered."""
+    query = """
+        SELECT c.*, d.name AS department_name
+        FROM complaints c
+        LEFT JOIN departments d ON d.id = c.department_id
+        WHERE c.citizen_id = ?
+    """
+    params: list = [citizen_id]
+
+    if status_filter:
+        query += " AND c.status = ?"
+        params.append(status_filter)
+
+    if category_filter:
+        query += " AND c.category = ?"
+        params.append(category_filter)
+
+    query += " ORDER BY c.created_at DESC, c.id DESC"
+    rows = conn.execute(query, params).fetchall()
+    return [serialize_complaint(row) for row in rows]
+
+
+def _migrate_complaints_schema_if_needed(conn: sqlite3.Connection) -> None:
+    """Upgrade an older Phase-1 complaints schema in-place while preserving users."""
+    table_sql_row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='complaints'"
+    ).fetchone()
+    if table_sql_row is None:
+        return
+
+    table_sql = table_sql_row["sql"] or ""
+    cols = {
+        row["name"]
+        for row in conn.execute("PRAGMA table_info(complaints)").fetchall()
+    }
+    if "title" in cols and "Pending Review" in table_sql:
+        return
+
+    conn.execute("PRAGMA foreign_keys = OFF;")
+    existing = conn.execute("SELECT * FROM complaints").fetchall()
+    conn.execute("DROP TABLE IF EXISTS complaint_status_history;")
+    conn.execute("DROP TABLE IF EXISTS assignments;")
+    conn.execute("DROP TABLE IF EXISTS complaints;")
+    conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+
+    for row in existing:
+        row_dict = dict(row)
+        status = row_dict.get("status", "Pending Review")
+        if status == "Submitted":
+            status = "Pending Review"
+        title = row_dict.get("title") or (row_dict.get("description", "Civic Complaint")[:60])
+        conn.execute(
+            """
+            INSERT INTO complaints (
+                id, complaint_code, citizen_id, title, category, description,
+                photo_path, location_text, latitude, longitude, status,
+                department_id, resolution_note, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                row_dict["id"],
+                row_dict["complaint_code"],
+                row_dict["citizen_id"],
+                title,
+                row_dict["category"],
+                row_dict["description"],
+                row_dict.get("photo_path"),
+                row_dict["location_text"],
+                row_dict.get("latitude"),
+                row_dict.get("longitude"),
+                status,
+                row_dict.get("department_id"),
+                row_dict.get("resolution_note"),
+                row_dict["created_at"],
+                row_dict["updated_at"],
+            ),
+        )
+    conn.execute("PRAGMA foreign_keys = ON;")
 
 
 def _seed_defaults(conn: sqlite3.Connection) -> None:
@@ -159,6 +313,7 @@ def init_db(db_path: str) -> None:
     try:
         schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
         conn.executescript(schema_sql)
+        _migrate_complaints_schema_if_needed(conn)
         _seed_defaults(conn)
         conn.commit()
     finally:

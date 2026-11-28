@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS complaints (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     complaint_code TEXT NOT NULL UNIQUE,
     citizen_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
     category TEXT NOT NULL CHECK (
         category IN ('Public Transport', 'Sanitation', 'Electricity', 'Water', 'Other')
     ),
@@ -31,8 +32,8 @@ CREATE TABLE IF NOT EXISTS complaints (
     location_text TEXT NOT NULL,
     latitude REAL,
     longitude REAL,
-    status TEXT NOT NULL DEFAULT 'Submitted' CHECK (
-        status IN ('Submitted', 'Assigned', 'In Progress', 'Resolved')
+    status TEXT NOT NULL DEFAULT 'Pending Review' CHECK (
+        status IN ('Pending Review', 'Assigned', 'In Progress', 'Resolved')
     ),
     department_id INTEGER,
     resolution_note TEXT,
@@ -61,7 +62,7 @@ CREATE TABLE IF NOT EXISTS complaint_status_history (
     complaint_id INTEGER NOT NULL,
     old_status TEXT,
     new_status TEXT NOT NULL CHECK (
-        new_status IN ('Submitted', 'Assigned', 'In Progress', 'Resolved')
+        new_status IN ('Pending Review', 'Assigned', 'In Progress', 'Resolved')
     ),
     changed_by INTEGER NOT NULL,
     note TEXT,

@@ -12,6 +12,14 @@
             <a class="brand" href="{{ url_for('index') }}">Civic Connect</a>
             <nav class="nav-links">
                 {% if current_user %}
+                    {% if current_user.role == 'citizen' %}
+                        <a href="{{ url_for('citizen_dashboard') }}" class="{% if request.endpoint == 'citizen_dashboard' %}nav-active{% endif %}">Dashboard</a>
+                        <a href="{{ url_for('citizen_my_complaints') }}" class="{% if request.endpoint == 'citizen_my_complaints' %}nav-active{% endif %}">My Complaints</a>
+                    {% elif current_user.role == 'admin' %}
+                        <a href="{{ url_for('admin_dashboard') }}" class="{% if request.endpoint == 'admin_dashboard' %}nav-active{% endif %}">Admin Dashboard</a>
+                    {% elif current_user.role == 'staff' %}
+                        <a href="{{ url_for('staff_dashboard') }}" class="{% if request.endpoint == 'staff_dashboard' %}nav-active{% endif %}">Staff Dashboard</a>
+                    {% endif %}
                     <span class="user-pill">
                         {{ current_user.full_name }} ({{ current_user.role | upper }} &middot; {{ current_user.user_uid }})
                     </span>
@@ -31,5 +39,6 @@
     </main>
 
     <script src="{{ url_for('static', filename='js/auth.js') }}"></script>
+    {% block scripts %}{% endblock %}
 </body>
 </html>

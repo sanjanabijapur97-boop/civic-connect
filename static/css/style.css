@@ -26,7 +26,7 @@ body {
 }
 
 .container {
-    width: min(1040px, 92%);
+    width: min(1080px, 92%);
     margin: 0 auto;
 }
 
@@ -64,12 +64,14 @@ body {
     font-weight: 500;
 }
 
-.nav-links a:hover {
+.nav-links a:hover,
+.nav-links a.nav-active {
     color: var(--primary);
+    font-weight: 600;
 }
 
 .user-pill {
-    font-size: 0.875rem;
+    font-size: 0.85rem;
     background: #eef2ff;
     color: var(--primary-dark);
     padding: 0.35rem 0.7rem;
@@ -78,12 +80,14 @@ body {
 }
 
 .main-content {
-    padding: 2.5rem 0;
+    padding: 2rem 0 3rem;
+    display: grid;
+    gap: 1.25rem;
 }
 
 .hero {
     text-align: center;
-    margin-bottom: 2rem;
+    margin-bottom: 0.75rem;
 }
 
 .hero h1 {
@@ -111,24 +115,23 @@ body {
 }
 
 .card h2 {
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.35rem;
     font-size: 1.2rem;
 }
 
-.card p {
-    color: var(--muted);
-    margin-bottom: 1rem;
-}
-
-.card-actions {
+.card-actions,
+.header-actions,
+.form-actions {
     display: flex;
     gap: 0.75rem;
     flex-wrap: wrap;
+    align-items: center;
 }
 
 .auth-card {
     max-width: 460px;
     margin: 0 auto;
+    width: 100%;
 }
 
 .auth-card h1 {
@@ -159,8 +162,14 @@ body {
     color: #065f46;
 }
 
+.form-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 1rem;
+}
+
 .form-group {
-    margin-top: 1rem;
+    margin-top: 0.9rem;
 }
 
 .form-group label {
@@ -170,17 +179,27 @@ body {
     font-size: 0.9rem;
 }
 
-.form-group input {
+.form-group input,
+.form-group select,
+.form-group textarea {
     width: 100%;
     padding: 0.65rem 0.75rem;
     border: 1px solid var(--border);
     border-radius: 8px;
     font-size: 0.95rem;
+    font-family: inherit;
+    background: #ffffff;
 }
 
-.form-group input:focus {
+.form-group input:focus,
+.form-group select:focus,
+.form-group textarea:focus {
     outline: 2px solid #bfdbfe;
     border-color: var(--primary);
+}
+
+.form-actions {
+    margin-top: 1.25rem;
 }
 
 .btn {
@@ -192,6 +211,11 @@ body {
     text-decoration: none;
     cursor: pointer;
     border: 1px solid transparent;
+}
+
+.btn-sm {
+    padding: 0.4rem 0.75rem;
+    font-size: 0.85rem;
 }
 
 .btn-primary {
@@ -221,9 +245,9 @@ body {
 
 .alert {
     margin-top: 1rem;
-    padding: 0.75rem 0.9rem;
+    padding: 0.8rem 1rem;
     border-radius: 8px;
-    font-size: 0.9rem;
+    font-size: 0.92rem;
 }
 
 .alert.error {
@@ -239,13 +263,285 @@ body {
 }
 
 .hidden {
-    display: none;
+    display: none !important;
 }
 
 .auth-footer {
     margin-top: 1.25rem;
     text-align: center;
     font-size: 0.9rem;
+}
+
+/* Citizen Dashboard & Profile */
+.dashboard-header,
+.page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1.25rem;
+    flex-wrap: wrap;
+}
+
+.profile-banner {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.profile-avatar {
+    width: 56px;
+    height: 56px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #1d4ed8, #3b82f6);
+    color: #ffffff;
+    display: grid;
+    place-items: center;
+    font-size: 1.4rem;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.profile-meta h1 {
+    font-size: 1.45rem;
+    margin-top: 0.25rem;
+}
+
+.profile-details {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    color: var(--muted);
+    font-size: 0.88rem;
+}
+
+.summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 1rem;
+}
+
+.stat-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    border-left: 4px solid var(--primary);
+}
+
+.stat-card.stat-pending {
+    border-left-color: #d97706;
+}
+
+.stat-card.stat-progress {
+    border-left-color: #0284c7;
+}
+
+.stat-card.stat-resolved {
+    border-left-color: #059669;
+}
+
+.stat-label {
+    font-size: 0.88rem;
+    color: var(--muted);
+    font-weight: 600;
+}
+
+.stat-value {
+    font-size: 1.9rem;
+    line-height: 1.1;
+}
+
+.section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+    margin-bottom: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.image-preview-wrapper {
+    margin-top: 0.75rem;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.image-preview-wrapper img {
+    max-width: 180px;
+    max-height: 120px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    object-fit: cover;
+}
+
+.complaints-list {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.complaint-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    flex-wrap: wrap;
+}
+
+.complaint-row h3 {
+    font-size: 1rem;
+    margin: 0.35rem 0 0.15rem;
+}
+
+.complaint-location {
+    color: var(--muted);
+    font-size: 0.88rem;
+}
+
+.complaint-row-date {
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+
+.complaint-top-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.complaint-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.82rem;
+    font-weight: 700;
+    background: #f1f5f9;
+    padding: 0.2rem 0.5rem;
+    border-radius: 6px;
+}
+
+.category-chip {
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: #eef2ff;
+    color: #3730a3;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+}
+
+.status-badge {
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+}
+
+.status-pending-review {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.status-assigned {
+    background: #e0f2fe;
+    color: #075985;
+}
+
+.status-in-progress {
+    background: #dbeafe;
+    color: #1e40af;
+}
+
+.status-resolved {
+    background: #d1fae5;
+    color: #065f46;
+}
+
+/* My Complaints Page */
+.filter-controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem;
+    align-items: end;
+}
+
+.filter-controls .form-group {
+    margin-top: 0;
+}
+
+.filter-summary {
+    color: var(--muted);
+    font-size: 0.9rem;
+    padding-bottom: 0.55rem;
+}
+
+.complaints-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 1rem;
+}
+
+.complaint-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.complaint-card h2 {
+    font-size: 1.1rem;
+    margin: 0;
+}
+
+.complaint-meta-line {
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+    flex-wrap: wrap;
+    font-size: 0.86rem;
+    color: var(--muted);
+}
+
+.complaint-desc {
+    font-size: 0.93rem;
+    color: var(--text);
+}
+
+.complaint-thumb img {
+    width: 100%;
+    max-height: 200px;
+    object-fit: cover;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+}
+
+.complaint-footer {
+    margin-top: auto;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    font-size: 0.82rem;
+    color: var(--muted);
+}
+
+.resolution-box {
+    background: var(--success-bg);
+    color: var(--success-text);
+    padding: 0.65rem 0.8rem;
+    border-radius: 8px;
+    font-size: 0.86rem;
+}
+
+.empty-state {
+    text-align: center;
+    padding: 2rem 1rem;
+    display: grid;
+    gap: 0.6rem;
+    justify-items: center;
 }
 
 .dashboard-shell {

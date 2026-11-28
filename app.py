@@ -1,4 +1,5 @@
 import os
+import secrets
 from functools import wraps
 from typing import Optional
 
@@ -9,18 +10,25 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_from_directory,
     session,
     url_for,
 )
 from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.utils import secure_filename
 
 from db import (
+    ALLOWED_CATEGORIES,
     close_db,
+    generate_unique_complaint_code,
     generate_unique_user_id,
+    get_citizen_complaint_summary,
+    get_citizen_complaints,
     get_db,
     get_user_by_email,
     get_user_by_id,
     init_db,
+    serialize_complaint,
     serialize_user,
 )
 
@@ -36,6 +44,48 @@ ROLE_DASHBOARD_ENDPOINT = {
     "staff": "staff_dashboard",
 }
 
+ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
+
+
+def _is_valid_image_header(header: bytes, ext: str) -> bool:
+    """Verify uploaded file magic bytes match an allowed image format."""
+    if ext == ".png":
+        return header.startswith(b"\x89PNG\r\n\x1a\n")
+    if ext in {".jpg", ".jpeg"}:
+        return header.startswith(b"\xff\xd8\xff")
+    if ext == ".webp":
+        return len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP"
+    return False
+
+
+def _save_validated_image(file_storage, complaint_code: str, upload_folder: str) -> str:
+    """Validate and save an uploaded image file, returning its stored filename."""
+    cleaned_name = secure_filename(file_storage.filename or "")
+    ext = os.path.splitext(cleaned_name)[1].lower()
+    if ext not in ALLOWED_IMAGE_EXTENSIONS:
+        raise ValueError("Unsupported image format. Allowed formats: PNG, JPG, JPEG, WEBP.")
+
+    stream = file_storage.stream
+    stream.seek(0, os.SEEK_END)
+    size = stream.tell()
+    stream.seek(0)
+
+    if size <= 0:
+        raise ValueError("Uploaded image file is empty.")
+    if size > MAX_IMAGE_BYTES:
+        raise ValueError("Image file exceeds the 5 MB size limit.")
+
+    header = stream.read(16)
+    stream.seek(0)
+    if not _is_valid_image_header(header, ext):
+        raise ValueError("Uploaded file content is not a valid PNG, JPEG, or WEBP image.")
+
+    os.makedirs(upload_folder, exist_ok=True)
+    stored_filename = f"{complaint_code}_{secrets.token_hex(4)}{ext}"
+    file_storage.save(os.path.join(upload_folder, stored_filename))
+    return stored_filename
+
 
 def create_app(test_config: Optional[dict] = None) -> Flask:
     """Create and configure the Civic Connect Flask application."""
@@ -43,6 +93,8 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
     app.config.from_mapping(
         SECRET_KEY=os.environ.get("SECRET_KEY", "civic-connect-dev-secret-change-in-prod"),
         DATABASE=os.path.join(app.instance_path, "civic_connect.db"),
+        UPLOAD_FOLDER=os.path.join(app.root_path, "uploads"),
+        MAX_CONTENT_LENGTH=MAX_IMAGE_BYTES + 1024 * 64,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
     )
@@ -51,8 +103,13 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
         app.config.update(test_config)
 
     os.makedirs(app.instance_path, exist_ok=True)
+    os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
     init_db(app.config["DATABASE"])
     app.teardown_appcontext(close_db)
+
+    @app.errorhandler(413)
+    def handle_request_too_large(_error):
+        return jsonify({"error": "Uploaded file is too large. Maximum allowed size is 5 MB."}), 413
 
     @app.before_request
     def load_logged_in_user() -> None:
@@ -197,12 +254,33 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
         return redirect(url_for("index"))
 
     # ------------------------------------------------------------------
-    # Role-Protected Dashboard Pages (Shell for Next Stage)
+    # Role-Protected Dashboard Pages
     # ------------------------------------------------------------------
     @app.route("/citizen")
     @require_role("citizen")
     def citizen_dashboard():
-        return render_template("dashboard.html", dashboard_title="Citizen Dashboard")
+        conn = get_db()
+        summary = get_citizen_complaint_summary(conn, g.user["id"])
+        recent_complaints = get_citizen_complaints(conn, g.user["id"])[:5]
+        return render_template(
+            "citizen.html",
+            summary=summary,
+            recent_complaints=recent_complaints,
+            categories=ALLOWED_CATEGORIES,
+        )
+
+    @app.route("/citizen/complaints")
+    @require_role("citizen")
+    def citizen_my_complaints():
+        conn = get_db()
+        summary = get_citizen_complaint_summary(conn, g.user["id"])
+        complaints = get_citizen_complaints(conn, g.user["id"])
+        return render_template(
+            "my_complaints.html",
+            summary=summary,
+            complaints=complaints,
+            categories=ALLOWED_CATEGORIES,
+        )
 
     @app.route("/admin")
     @require_role("admin")
@@ -213,6 +291,123 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
     @require_role("staff")
     def staff_dashboard():
         return render_template("dashboard.html", dashboard_title="Department Staff Dashboard")
+
+    @app.route("/uploads/<path:filename>")
+    def uploaded_file(filename: str):
+        if g.user is None:
+            return jsonify({"error": "Authentication required."}), 401
+
+        safe_name = os.path.basename(filename)
+        if g.user["role"] == "citizen":
+            owner = get_db().execute(
+                "SELECT 1 FROM complaints WHERE photo_path = ? AND citizen_id = ?",
+                (safe_name, g.user["id"]),
+            ).fetchone()
+            if owner is None:
+                return jsonify({"error": "Forbidden."}), 403
+
+        return send_from_directory(app.config["UPLOAD_FOLDER"], safe_name)
+
+    # ------------------------------------------------------------------
+    # Citizen Complaint API Routes
+    # ------------------------------------------------------------------
+    @app.route("/api/citizen/complaints", methods=["GET"])
+    @require_role("citizen", is_api=True)
+    def api_list_citizen_complaints():
+        status_filter = (request.args.get("status") or "").strip() or None
+        category_filter = (request.args.get("category") or "").strip() or None
+
+        conn = get_db()
+        complaints = get_citizen_complaints(
+            conn,
+            g.user["id"],
+            status_filter=status_filter,
+            category_filter=category_filter,
+        )
+        summary = get_citizen_complaint_summary(conn, g.user["id"])
+        return jsonify({"complaints": complaints, "summary": summary}), 200
+
+    @app.route("/api/citizen/complaints", methods=["POST"])
+    @require_role("citizen", is_api=True)
+    def api_create_citizen_complaint():
+        data = request.form if request.form else (request.get_json(silent=True) or {})
+        title = (data.get("title") or "").strip()
+        description = (data.get("description") or "").strip()
+        category = (data.get("category") or "").strip()
+        location_text = (data.get("location") or data.get("location_text") or "").strip()
+
+        if len(title) < 3 or len(title) > 150:
+            return jsonify({"error": "Complaint title must be between 3 and 150 characters."}), 400
+        if len(description) < 10 or len(description) > 2000:
+            return jsonify({"error": "Description must be between 10 and 2000 characters."}), 400
+        if category not in ALLOWED_CATEGORIES:
+            return jsonify({"error": "Please select a valid complaint category."}), 400
+        if len(location_text) < 3 or len(location_text) > 200:
+            return jsonify({"error": "Location must be between 3 and 200 characters."}), 400
+
+        conn = get_db()
+        complaint_code = generate_unique_complaint_code(conn)
+
+        photo_filename = None
+        image_file = request.files.get("image")
+        if image_file and image_file.filename:
+            try:
+                photo_filename = _save_validated_image(
+                    image_file,
+                    complaint_code,
+                    app.config["UPLOAD_FOLDER"],
+                )
+            except ValueError as exc:
+                return jsonify({"error": str(exc)}), 400
+
+        cursor = conn.execute(
+            """
+            INSERT INTO complaints (
+                complaint_code, citizen_id, title, category, description,
+                photo_path, location_text, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending Review')
+            """,
+            (
+                complaint_code,
+                g.user["id"],
+                title,
+                category,
+                description,
+                photo_filename,
+                location_text,
+            ),
+        )
+        complaint_id = cursor.lastrowid
+
+        conn.execute(
+            """
+            INSERT INTO complaint_status_history (complaint_id, old_status, new_status, changed_by, note)
+            VALUES (?, NULL, 'Pending Review', ?, 'Complaint submitted by citizen')
+            """,
+            (complaint_id, g.user["id"]),
+        )
+        conn.commit()
+
+        created_row = conn.execute(
+            """
+            SELECT c.*, d.name AS department_name
+            FROM complaints c
+            LEFT JOIN departments d ON d.id = c.department_id
+            WHERE c.id = ?
+            """,
+            (complaint_id,),
+        ).fetchone()
+
+        return (
+            jsonify(
+                {
+                    "message": "Complaint submitted successfully.",
+                    "complaint": serialize_complaint(created_row),
+                    "summary": get_citizen_complaint_summary(conn, g.user["id"]),
+                }
+            ),
+            201,
+        )
 
     # ------------------------------------------------------------------
     # Authentication & Database API Routes

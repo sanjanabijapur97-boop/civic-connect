@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+
+{% block title %}Citizen Dashboard - Civic Connect{% endblock %}
+
+{% block content %}
+<section class="dashboard-header card">
+    <div class="profile-banner">
+        <div class="profile-avatar" aria-hidden="true">{{ current_user.full_name[:1] | upper }}</div>
+        <div class="profile-meta">
+            <span class="role-tag role-citizen">CITIZEN PROFILE</span>
+            <h1>{{ current_user.full_name }}</h1>
+            <p class="profile-details">
+                <span><strong>Citizen ID:</strong> {{ current_user.user_uid }}</span>
+                <span>&middot;</span>
+                <span><strong>Email:</strong> {{ current_user.email }}</span>
+                <span>&middot;</span>
+                <span><strong>Joined:</strong> {{ current_user.created_at[:10] }}</span>
+            </p>
+        </div>
+    </div>
+    <div class="header-actions">
+        <button id="create-complaint-btn" type="button" class="btn btn-primary">+ Create Complaint</button>
+        <a href="{{ url_for('citizen_my_complaints') }}" class="btn btn-outline">My Complaints</a>
+    </div>
+</section>
+
+<section class="summary-grid" aria-label="Complaint summary">
+    <div class="card stat-card">
+        <span class="stat-label">Total Complaints</span>
+        <strong id="stat-total" class="stat-value">{{ summary.total }}</strong>
+    </div>
+    <div class="card stat-card stat-pending">
+        <span class="stat-label">Pending</span>
+        <strong id="stat-pending" class="stat-value">{{ summary.pending }}</strong>
+    </div>
+    <div class="card stat-card stat-progress">
+        <span class="stat-label">In Progress</span>
+        <strong id="stat-in-progress" class="stat-value">{{ summary.in_progress }}</strong>
+    </div>
+    <div class="card stat-card stat-resolved">
+        <span class="stat-label">Resolved</span>
+        <strong id="stat-resolved" class="stat-value">{{ summary.resolved }}</strong>
+    </div>
+</section>
+
+<section id="complaint-form-section" class="card form-section hidden">
+    <div class="section-head">
+        <div>
+            <h2>Submit a Civic Complaint</h2>
+            <p class="subtitle">Provide clear details and optional photo evidence so the right department can respond.</p>
+        </div>
+        <button id="close-complaint-form-btn" type="button" class="btn btn-outline btn-sm">Close</button>
+    </div>
+
+    <div id="complaint-alert" class="alert hidden" role="alert"></div>
+
+    <form id="complaint-form" data-endpoint="{{ url_for('api_create_citizen_complaint') }}" enctype="multipart/form-data">
+        <div class="form-row">
+            <div class="form-group">
+                <label for="complaint-title">Complaint Title *</label>
+                <input
+                    type="text"
+                    id="complaint-title"
+                    name="title"
+                    required
+                    minlength="3"
+                    maxlength="150"
+                    placeholder="e.g. Broken streetlight near Sector 4 Park"
+                >
+            </div>
+
+            <div class="form-group">
+                <label for="complaint-category">Category *</label>
+                <select id="complaint-category" name="category" required>
+                    <option value="">Select a category</option>
+                    {% for cat in categories %}
+                        <option value="{{ cat }}">{{ cat }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label for="complaint-location">Location *</label>
+            <input
+                type="text"
+                id="complaint-location"
+                name="location"
+                required
+                minlength="3"
+                maxlength="200"
+                placeholder="e.g. MG Road, Opposite Central Bus Stand, Ward 12"
+            >
+        </div>
+
+        <div class="form-group">
+            <label for="complaint-description">Description *</label>
+            <textarea
+                id="complaint-description"
+                name="description"
+                rows="4"
+                required
+                minlength="10"
+                maxlength="2000"
+                placeholder="Describe the issue, how long it has been occurring, and any safety impact..."
+            ></textarea>
+        </div>
+
+        <div class="form-group">
+            <label for="complaint-image">Photo Evidence (PNG, JPG, JPEG, WEBP &mdash; max 5 MB)</label>
+            <input
+                type="file"
+                id="complaint-image"
+                name="image"
+                accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+            >
+            <div id="image-preview-wrapper" class="image-preview-wrapper hidden">
+                <img id="image-preview" alt="Selected complaint photo preview">
+                <button id="clear-image-btn" type="button" class="btn btn-outline btn-sm">Remove Image</button>
+            </div>
+        </div>
+
+        <div class="form-actions">
+            <button id="submit-complaint-btn" type="submit" class="btn btn-primary">Submit Complaint</button>
+        </div>
+    </form>
+</section>
+
+<section class="card recent-section">
+    <div class="section-head">
+        <div>
+            <h2>Recent Submissions</h2>
+            <p class="subtitle">Your latest complaints stored in Civic Connect.</p>
+        </div>
+        <a href="{{ url_for('citizen_my_complaints') }}" class="btn btn-secondary btn-sm">View All</a>
+    </div>
+
+    <div id="recent-complaints-list" class="complaints-list">
+        {% if recent_complaints %}
+            {% for item in recent_complaints %}
+                <article class="complaint-row">
+                    <div class="complaint-row-main">
+                        <div class="complaint-top-meta">
+                            <span class="complaint-code">{{ item.complaint_code }}</span>
+                            <span class="category-chip">{{ item.category }}</span>
+                            <span class="status-badge status-{{ item.status | lower | replace(' ', '-') }}">{{ item.status }}</span>
+                        </div>
+                        <h3>{{ item.title }}</h3>
+                        <p class="complaint-location">{{ item.location_text }}</p>
+                    </div>
+                    <div class="complaint-row-date">{{ item.created_at[:16] }}</div>
+                </article>
+            {% endfor %}
+        {% else %}
+            <div id="empty-recent-state" class="empty-state">
+                <p>You have not submitted any complaints yet.</p>
+                <p class="subtitle">Click <strong>+ Create Complaint</strong> above to report an issue.</p>
+            </div>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/citizen.js') }}"></script>
+{% endblock %}
