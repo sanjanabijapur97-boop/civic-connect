@@ -1,0 +1,272 @@
+function escapeHtml(value) {
+    return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function statusSlug(status) {
+    return String(status || "").toLowerCase().replace(/\s+/g, "-");
+}
+
+function showAlert(el, message, type) {
+    if (!el) return;
+    el.textContent = message;
+    el.className = `alert ${type}`;
+}
+
+function hideAlert(el) {
+    if (!el) return;
+    el.textContent = "";
+    el.className = "alert hidden";
+}
+
+function updateAdminSummary(summary) {
+    if (!summary) return;
+    const totalEl = document.getElementById("admin-stat-total");
+    const pendingEl = document.getElementById("admin-stat-pending-review");
+    const progressEl = document.getElementById("admin-stat-in-progress");
+    const resolvedEl = document.getElementById("admin-stat-resolved");
+
+    if (totalEl) totalEl.textContent = summary.total;
+    if (pendingEl) pendingEl.textContent = summary.pending_review;
+    if (progressEl) progressEl.textContent = summary.in_progress;
+    if (resolvedEl) resolvedEl.textContent = summary.resolved;
+}
+
+function renderAdminTable(complaints) {
+    const tbody = document.getElementById("admin-complaints-tbody");
+    const countEl = document.getElementById("admin-visible-count");
+    if (!tbody) return;
+
+    if (countEl) countEl.textContent = String(complaints.length);
+
+    if (!complaints.length) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="8" class="empty-cell">No complaints match your current filter criteria.</td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = complaints
+        .map((item) => {
+            const deptName = item.department_name || "Unassigned";
+            return `
+                <tr data-complaint-id="${item.id}">
+                    <td><span class="complaint-code">${escapeHtml(item.complaint_code)}</span></td>
+                    <td>
+                        <div class="table-title">${escapeHtml(item.title)}</div>
+                        <div class="table-sub">${escapeHtml(item.location_text)}</div>
+                    </td>
+                    <td><span class="category-chip">${escapeHtml(item.category)}</span></td>
+                    <td>
+                        <div>${escapeHtml(item.citizen_name)}</div>
+                        <div class="table-sub">${escapeHtml(item.citizen_uid)}</div>
+                    </td>
+                    <td>
+                        <span class="status-badge status-${statusSlug(item.status)}">
+                            ${escapeHtml(item.status)}
+                        </span>
+                    </td>
+                    <td>${escapeHtml(deptName)}</td>
+                    <td class="table-sub">${escapeHtml((item.created_at || "").slice(0, 16))}</td>
+                    <td>
+                        <button
+                            type="button"
+                            class="btn btn-primary btn-sm review-complaint-btn"
+                            data-complaint-id="${item.id}"
+                        >
+                            Review / Assign
+                        </button>
+                    </td>
+                </tr>
+            `;
+        })
+        .join("");
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    const filterContainer = document.querySelector(".admin-filter-controls");
+    const searchInput = document.getElementById("admin-search");
+    const categorySelect = document.getElementById("admin-filter-category");
+    const statusSelect = document.getElementById("admin-filter-status");
+    const tbody = document.getElementById("admin-complaints-tbody");
+    const globalAlert = document.getElementById("admin-global-alert");
+
+    const modal = document.getElementById("review-modal");
+    const closeModalBtn = document.getElementById("close-modal-btn");
+    const modalAlert = document.getElementById("modal-alert");
+    const assignForm = document.getElementById("assign-department-form");
+    const deptSelect = document.getElementById("assign-department-id");
+    const notesInput = document.getElementById("assign-notes");
+    const assignSubmitBtn = document.getElementById("assign-submit-btn");
+
+    let activeComplaintId = null;
+    let searchTimer = null;
+
+    async function fetchAdminComplaints() {
+        if (!filterContainer) return;
+        const params = new URLSearchParams();
+        if (searchInput && searchInput.value.trim()) {
+            params.set("q", searchInput.value.trim());
+        }
+        if (categorySelect && categorySelect.value) {
+            params.set("category", categorySelect.value);
+        }
+        if (statusSelect && statusSelect.value) {
+            params.set("status", statusSelect.value);
+        }
+
+        const url = `${filterContainer.dataset.apiUrl}?${params.toString()}`;
+        const response = await fetch(url);
+        if (!response.ok) return;
+        const data = await response.json();
+        updateAdminSummary(data.summary);
+        renderAdminTable(data.complaints || []);
+    }
+
+    function populateModal(complaint) {
+        activeComplaintId = complaint.id;
+        document.getElementById("modal-complaint-code").textContent = complaint.complaint_code;
+        const badge = document.getElementById("modal-status-badge");
+        badge.textContent = complaint.status;
+        badge.className = `status-badge status-${statusSlug(complaint.status)}`;
+
+        document.getElementById("modal-title").textContent = complaint.title;
+        document.getElementById("modal-category").textContent = complaint.category;
+        document.getElementById("modal-created-at").textContent = (complaint.created_at || "").slice(0, 16);
+        document.getElementById("modal-location").textContent = complaint.location_text;
+        document.getElementById("modal-citizen").textContent =
+            `${complaint.citizen_name} (${complaint.citizen_uid} · ${complaint.citizen_email})`;
+        document.getElementById("modal-department").textContent =
+            complaint.department_name || "Unassigned";
+        document.getElementById("modal-description").textContent = complaint.description;
+
+        const imgBlock = document.getElementById("modal-image-block");
+        const imgEl = document.getElementById("modal-image");
+        if (complaint.photo_url) {
+            imgEl.src = complaint.photo_url;
+            imgBlock.classList.remove("hidden");
+        } else {
+            imgEl.removeAttribute("src");
+            imgBlock.classList.add("hidden");
+        }
+
+        if (deptSelect) {
+            deptSelect.value = complaint.department_id ? String(complaint.department_id) : "";
+        }
+        if (notesInput) {
+            notesInput.value = "";
+        }
+        if (assignSubmitBtn) {
+            assignSubmitBtn.disabled = complaint.status === "Resolved";
+        }
+
+        const historyList = document.getElementById("modal-history-list");
+        const history = complaint.status_history || [];
+        historyList.innerHTML = history.length
+            ? history
+                  .map(
+                      (entry) => `
+                    <li>
+                        <strong>${escapeHtml(entry.new_status)}</strong>
+                        <span>&middot; ${escapeHtml((entry.changed_at || "").slice(0, 16))}</span>
+                        <span>by ${escapeHtml(entry.changed_by_name)}</span>
+                        ${entry.note ? `<div class="table-sub">${escapeHtml(entry.note)}</div>` : ""}
+                    </li>
+                `
+                  )
+                  .join("")
+            : "<li>No status history recorded.</li>";
+    }
+
+    async function openComplaintModal(complaintId) {
+        hideAlert(modalAlert);
+        const response = await fetch(`/api/admin/complaints/${complaintId}`);
+        const data = await response.json();
+        if (!response.ok) {
+            showAlert(globalAlert, data.error || "Unable to load complaint details.", "error");
+            return;
+        }
+        populateModal(data.complaint);
+        modal.classList.remove("hidden");
+    }
+
+    function closeModal() {
+        modal.classList.add("hidden");
+        activeComplaintId = null;
+        hideAlert(modalAlert);
+    }
+
+    if (tbody) {
+        tbody.addEventListener("click", (event) => {
+            const btn = event.target.closest(".review-complaint-btn");
+            if (!btn) return;
+            openComplaintModal(btn.dataset.complaintId);
+        });
+    }
+
+    if (closeModalBtn) {
+        closeModalBtn.addEventListener("click", closeModal);
+    }
+
+    if (modal) {
+        modal.addEventListener("click", (event) => {
+            if (event.target === modal) closeModal();
+        });
+    }
+
+    if (assignForm) {
+        assignForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            if (!activeComplaintId) return;
+
+            const departmentId = deptSelect ? deptSelect.value : "";
+            if (!departmentId) {
+                showAlert(modalAlert, "Please select a department.", "error");
+                return;
+            }
+
+            if (assignSubmitBtn) assignSubmitBtn.disabled = true;
+            try {
+                const response = await fetch(`/api/admin/complaints/${activeComplaintId}/assign`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        department_id: Number(departmentId),
+                        notes: notesInput ? notesInput.value : "",
+                    }),
+                });
+                const data = await response.json();
+
+                if (!response.ok) {
+                    showAlert(modalAlert, data.error || "Failed to assign complaint.", "error");
+                    return;
+                }
+
+                populateModal(data.complaint);
+                showAlert(modalAlert, data.message || "Department assigned.", "success");
+                showAlert(globalAlert, data.message || "Department assigned.", "success");
+                updateAdminSummary(data.summary);
+                await fetchAdminComplaints();
+            } catch (_err) {
+                showAlert(modalAlert, "Network error while assigning complaint.", "error");
+            } finally {
+                if (assignSubmitBtn) assignSubmitBtn.disabled = false;
+            }
+        });
+    }
+
+    if (searchInput) {
+        searchInput.addEventListener("input", () => {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(fetchAdminComplaints, 220);
+        });
+    }
+    if (categorySelect) categorySelect.addEventListener("change", fetchAdminComplaints);
+    if (statusSelect) statusSelect.addEventListener("change", fetchAdminComplaints);
+});

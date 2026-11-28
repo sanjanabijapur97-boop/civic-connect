@@ -19,11 +19,15 @@ from werkzeug.utils import secure_filename
 
 from db import (
     ALLOWED_CATEGORIES,
+    assign_complaint_to_department,
     close_db,
     generate_unique_complaint_code,
     generate_unique_user_id,
+    get_admin_complaint_summary,
+    get_all_complaints,
     get_citizen_complaint_summary,
     get_citizen_complaints,
+    get_complaint_detail,
     get_db,
     get_user_by_email,
     get_user_by_id,
@@ -285,7 +289,22 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
     @app.route("/admin")
     @require_role("admin")
     def admin_dashboard():
-        return render_template("dashboard.html", dashboard_title="Administrator Dashboard")
+        conn = get_db()
+        summary = get_admin_complaint_summary(conn)
+        complaints = get_all_complaints(conn)
+        departments = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT id, name, description FROM departments ORDER BY id ASC"
+            ).fetchall()
+        ]
+        return render_template(
+            "admin.html",
+            summary=summary,
+            complaints=complaints,
+            departments=departments,
+            categories=ALLOWED_CATEGORIES,
+        )
 
     @app.route("/staff")
     @require_role("staff")
@@ -407,6 +426,74 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
                 }
             ),
             201,
+        )
+
+    # ------------------------------------------------------------------
+    # Administrator Complaint Review & Assignment API Routes
+    # ------------------------------------------------------------------
+    @app.route("/api/admin/complaints", methods=["GET"])
+    @require_role("admin", is_api=True)
+    def api_admin_list_complaints():
+        status_filter = (request.args.get("status") or "").strip() or None
+        category_filter = (request.args.get("category") or "").strip() or None
+        search_query = (request.args.get("q") or "").strip() or None
+
+        conn = get_db()
+        complaints = get_all_complaints(
+            conn,
+            status_filter=status_filter,
+            category_filter=category_filter,
+            search_query=search_query,
+        )
+        summary = get_admin_complaint_summary(conn)
+        return jsonify({"complaints": complaints, "summary": summary}), 200
+
+    @app.route("/api/admin/complaints/<int:complaint_id>", methods=["GET"])
+    @require_role("admin", is_api=True)
+    def api_admin_complaint_detail(complaint_id: int):
+        detail = get_complaint_detail(get_db(), complaint_id)
+        if detail is None:
+            return jsonify({"error": "Complaint not found."}), 404
+        return jsonify({"complaint": detail}), 200
+
+    @app.route("/api/admin/complaints/<int:complaint_id>/assign", methods=["POST"])
+    @require_role("admin", is_api=True)
+    def api_admin_assign_complaint(complaint_id: int):
+        payload = request.get_json(silent=True) or request.form
+        raw_dept_id = payload.get("department_id")
+        notes = payload.get("notes")
+
+        try:
+            department_id = int(raw_dept_id)
+        except (TypeError, ValueError):
+            return jsonify({"error": "Please select a valid department."}), 400
+
+        conn = get_db()
+        try:
+            updated_complaint = assign_complaint_to_department(
+                conn,
+                complaint_id=complaint_id,
+                department_id=department_id,
+                admin_user_id=g.user["id"],
+                notes=notes,
+            )
+        except LookupError as exc:
+            return jsonify({"error": str(exc)}), 404
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+
+        return (
+            jsonify(
+                {
+                    "message": (
+                        f"Complaint {updated_complaint['complaint_code']} assigned to "
+                        f"{updated_complaint['department_name']}."
+                    ),
+                    "complaint": updated_complaint,
+                    "summary": get_admin_complaint_summary(conn),
+                }
+            ),
+            200,
         )
 
     # ------------------------------------------------------------------

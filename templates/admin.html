@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+
+{% block title %}Administrator Dashboard - Civic Connect{% endblock %}
+
+{% block content %}
+<section class="dashboard-header card">
+    <div class="profile-banner">
+        <div class="profile-avatar admin-avatar" aria-hidden="true">A</div>
+        <div class="profile-meta">
+            <span class="role-tag role-admin">ADMINISTRATOR PORTAL</span>
+            <h1>{{ current_user.full_name }}</h1>
+            <p class="profile-details">
+                <span><strong>Admin ID:</strong> {{ current_user.user_uid }}</span>
+                <span>&middot;</span>
+                <span><strong>Email:</strong> {{ current_user.email }}</span>
+            </p>
+        </div>
+    </div>
+</section>
+
+<section class="summary-grid" aria-label="Administrator complaint summary">
+    <div class="card stat-card">
+        <span class="stat-label">Total Complaints</span>
+        <strong id="admin-stat-total" class="stat-value">{{ summary.total }}</strong>
+    </div>
+    <div class="card stat-card stat-pending">
+        <span class="stat-label">Pending Review</span>
+        <strong id="admin-stat-pending-review" class="stat-value">{{ summary.pending_review }}</strong>
+    </div>
+    <div class="card stat-card stat-progress">
+        <span class="stat-label">In Progress</span>
+        <strong id="admin-stat-in-progress" class="stat-value">{{ summary.in_progress }}</strong>
+    </div>
+    <div class="card stat-card stat-resolved">
+        <span class="stat-label">Resolved</span>
+        <strong id="admin-stat-resolved" class="stat-value">{{ summary.resolved }}</strong>
+    </div>
+</section>
+
+<section class="card filter-bar">
+    <div class="admin-filter-controls" data-api-url="{{ url_for('api_admin_list_complaints') }}">
+        <div class="form-group">
+            <label for="admin-search">Search</label>
+            <input
+                type="search"
+                id="admin-search"
+                placeholder="Search ID, title, location, or citizen..."
+            >
+        </div>
+
+        <div class="form-group">
+            <label for="admin-filter-category">Category</label>
+            <select id="admin-filter-category">
+                <option value="">All Categories</option>
+                {% for cat in categories %}
+                    <option value="{{ cat }}">{{ cat }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="admin-filter-status">Status</label>
+            <select id="admin-filter-status">
+                <option value="">All Statuses</option>
+                <option value="Pending Review">Pending Review</option>
+                <option value="Assigned">Assigned</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Resolved">Resolved</option>
+            </select>
+        </div>
+
+        <div class="filter-summary">
+            Showing <strong id="admin-visible-count">{{ complaints | length }}</strong> complaint(s)
+        </div>
+    </div>
+</section>
+
+<section class="card">
+    <div class="section-head">
+        <div>
+            <h2>All Citizen Complaints</h2>
+            <p class="subtitle">Review submitted complaints and assign each one to the responsible department.</p>
+        </div>
+    </div>
+
+    <div id="admin-global-alert" class="alert hidden" role="alert"></div>
+
+    <div class="table-responsive">
+        <table class="complaints-table">
+            <thead>
+                <tr>
+                    <th>Complaint ID</th>
+                    <th>Title &amp; Location</th>
+                    <th>Category</th>
+                    <th>Citizen</th>
+                    <th>Status</th>
+                    <th>Department</th>
+                    <th>Submitted</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="admin-complaints-tbody">
+                {% if complaints %}
+                    {% for item in complaints %}
+                        <tr data-complaint-id="{{ item.id }}">
+                            <td><span class="complaint-code">{{ item.complaint_code }}</span></td>
+                            <td>
+                                <div class="table-title">{{ item.title }}</div>
+                                <div class="table-sub">{{ item.location_text }}</div>
+                            </td>
+                            <td><span class="category-chip">{{ item.category }}</span></td>
+                            <td>
+                                <div>{{ item.citizen_name }}</div>
+                                <div class="table-sub">{{ item.citizen_uid }}</div>
+                            </td>
+                            <td>
+                                <span class="status-badge status-{{ item.status | lower | replace(' ', '-') }}">
+                                    {{ item.status }}
+                                </span>
+                            </td>
+                            <td>{{ item.department_name or "Unassigned" }}</td>
+                            <td class="table-sub">{{ item.created_at[:16] }}</td>
+                            <td>
+                                <button
+                                    type="button"
+                                    class="btn btn-primary btn-sm review-complaint-btn"
+                                    data-complaint-id="{{ item.id }}"
+                                >
+                                    Review / Assign
+                                </button>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="8" class="empty-cell">No citizen complaints have been submitted yet.</td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<div id="review-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-dialog card">
+        <div class="modal-header">
+            <div>
+                <span id="modal-complaint-code" class="complaint-code"></span>
+                <span id="modal-status-badge" class="status-badge"></span>
+                <h2 id="modal-title">Complaint Details</h2>
+            </div>
+            <button id="close-modal-btn" type="button" class="btn btn-outline btn-sm">Close</button>
+        </div>
+
+        <div id="modal-alert" class="alert hidden" role="alert"></div>
+
+        <div class="detail-meta-grid">
+            <div><strong>Category:</strong> <span id="modal-category"></span></div>
+            <div><strong>Submitted:</strong> <span id="modal-created-at"></span></div>
+            <div><strong>Location:</strong> <span id="modal-location"></span></div>
+            <div><strong>Citizen:</strong> <span id="modal-citizen"></span></div>
+            <div><strong>Assigned Department:</strong> <span id="modal-department"></span></div>
+        </div>
+
+        <div class="detail-block">
+            <h3>Description</h3>
+            <p id="modal-description"></p>
+        </div>
+
+        <div id="modal-image-block" class="detail-block hidden">
+            <h3>Uploaded Photo</h3>
+            <img id="modal-image" class="modal-image" alt="Complaint photo evidence">
+        </div>
+
+        <form id="assign-department-form" class="assign-box">
+            <h3>Assign to Department</h3>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="assign-department-id">Department *</label>
+                    <select id="assign-department-id" name="department_id" required>
+                        <option value="">Select department</option>
+                        {% for dept in departments %}
+                            <option value="{{ dept.id }}">{{ dept.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="assign-notes">Assignment Note (optional)</label>
+                    <input
+                        type="text"
+                        id="assign-notes"
+                        name="notes"
+                        maxlength="300"
+                        placeholder="e.g. Prioritize inspection near main intersection"
+                    >
+                </div>
+            </div>
+            <div class="form-actions">
+                <button id="assign-submit-btn" type="submit" class="btn btn-primary">Assign Department</button>
+            </div>
+        </form>
+
+        <div class="detail-block">
+            <h3>Status History</h3>
+            <ul id="modal-history-list" class="history-list"></ul>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/admin.js') }}"></script>
+{% endblock %}

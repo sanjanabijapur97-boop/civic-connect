@@ -563,3 +563,145 @@ body {
     font-size: 0.9rem;
     color: var(--muted);
 }
+
+/* Administrator Dashboard, Table & Review Modal */
+.admin-avatar {
+    background: linear-gradient(135deg, #991b1b, #dc2626);
+}
+
+.admin-filter-controls {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr 1fr auto;
+    gap: 1rem;
+    align-items: end;
+}
+
+.admin-filter-controls .form-group {
+    margin-top: 0;
+}
+
+@media (max-width: 780px) {
+    .admin-filter-controls {
+        grid-template-columns: 1fr;
+    }
+}
+
+.table-responsive {
+    overflow-x: auto;
+    margin-top: 0.75rem;
+}
+
+.complaints-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+
+.complaints-table th,
+.complaints-table td {
+    text-align: left;
+    padding: 0.75rem 0.65rem;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+}
+
+.complaints-table th {
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--muted);
+}
+
+.table-title {
+    font-weight: 600;
+}
+
+.table-sub {
+    font-size: 0.82rem;
+    color: var(--muted);
+}
+
+.empty-cell {
+    text-align: center !important;
+    color: var(--muted);
+    padding: 2rem !important;
+}
+
+.modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    z-index: 1000;
+}
+
+.modal-dialog {
+    width: min(760px, 100%);
+    max-height: 90vh;
+    overflow-y: auto;
+    display: grid;
+    gap: 1rem;
+}
+
+.modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+}
+
+.modal-header h2 {
+    margin-top: 0.4rem;
+}
+
+.detail-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.65rem;
+    background: var(--bg);
+    padding: 0.9rem 1rem;
+    border-radius: 8px;
+    font-size: 0.9rem;
+}
+
+.detail-block h3 {
+    font-size: 0.95rem;
+    margin-bottom: 0.35rem;
+}
+
+.modal-image {
+    width: 100%;
+    max-height: 300px;
+    object-fit: contain;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: #f8fafc;
+}
+
+.assign-box {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1rem;
+    background: #f8fafc;
+}
+
+.assign-box h3 {
+    font-size: 1rem;
+}
+
+.history-list {
+    list-style: none;
+    display: grid;
+    gap: 0.5rem;
+    font-size: 0.88rem;
+}
+
+.history-list li {
+    padding: 0.5rem 0.75rem;
+    border-left: 3px solid var(--primary);
+    background: var(--bg);
+    border-radius: 4px;
+}

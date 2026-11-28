@@ -131,8 +131,9 @@ def serialize_user(row: sqlite3.Row) -> dict:
 
 def serialize_complaint(row: sqlite3.Row) -> dict:
     """Convert a SQLite complaint row to a JSON-ready dictionary."""
+    keys = row.keys()
     photo_path = row["photo_path"]
-    return {
+    payload = {
         "id": row["id"],
         "complaint_code": row["complaint_code"],
         "citizen_id": row["citizen_id"],
@@ -146,11 +147,18 @@ def serialize_complaint(row: sqlite3.Row) -> dict:
         "longitude": row["longitude"],
         "status": row["status"],
         "department_id": row["department_id"],
-        "department_name": row["department_name"] if "department_name" in row.keys() else None,
+        "department_name": row["department_name"] if "department_name" in keys else None,
         "resolution_note": row["resolution_note"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
+    if "citizen_name" in keys:
+        payload["citizen_name"] = row["citizen_name"]
+    if "citizen_email" in keys:
+        payload["citizen_email"] = row["citizen_email"]
+    if "citizen_uid" in keys:
+        payload["citizen_uid"] = row["citizen_uid"]
+    return payload
 
 
 def get_citizen_complaint_summary(conn: sqlite3.Connection, citizen_id: int) -> dict:
@@ -201,6 +209,183 @@ def get_citizen_complaints(
     query += " ORDER BY c.created_at DESC, c.id DESC"
     rows = conn.execute(query, params).fetchall()
     return [serialize_complaint(row) for row in rows]
+
+
+def get_admin_complaint_summary(conn: sqlite3.Connection) -> dict:
+    """Return platform-wide complaint summary counts for the Administrator dashboard."""
+    row = conn.execute(
+        """
+        SELECT
+            COUNT(*) AS total,
+            COALESCE(SUM(CASE WHEN status = 'Pending Review' THEN 1 ELSE 0 END), 0) AS pending_review,
+            COALESCE(SUM(CASE WHEN status = 'Assigned' THEN 1 ELSE 0 END), 0) AS assigned,
+            COALESCE(SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END), 0) AS in_progress,
+            COALESCE(SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END), 0) AS resolved
+        FROM complaints
+        """
+    ).fetchone()
+    return {
+        "total": row["total"],
+        "pending_review": row["pending_review"],
+        "assigned": row["assigned"],
+        "in_progress": row["in_progress"],
+        "resolved": row["resolved"],
+    }
+
+
+def get_all_complaints(
+    conn: sqlite3.Connection,
+    status_filter: Optional[str] = None,
+    category_filter: Optional[str] = None,
+    search_query: Optional[str] = None,
+) -> list[dict]:
+    """Fetch all citizen complaints with citizen and department metadata for admins."""
+    query = """
+        SELECT
+            c.*,
+            d.name AS department_name,
+            u.full_name AS citizen_name,
+            u.email AS citizen_email,
+            u.user_uid AS citizen_uid
+        FROM complaints c
+        JOIN users u ON u.id = c.citizen_id
+        LEFT JOIN departments d ON d.id = c.department_id
+        WHERE 1 = 1
+    """
+    params: list = []
+
+    if status_filter:
+        query += " AND c.status = ?"
+        params.append(status_filter)
+
+    if category_filter:
+        query += " AND c.category = ?"
+        params.append(category_filter)
+
+    if search_query:
+        like_term = f"%{search_query.strip()}%"
+        query += """
+            AND (
+                c.complaint_code LIKE ?
+                OR c.title LIKE ?
+                OR c.location_text LIKE ?
+                OR u.full_name LIKE ?
+            )
+        """
+        params.extend([like_term, like_term, like_term, like_term])
+
+    query += " ORDER BY c.created_at DESC, c.id DESC"
+    rows = conn.execute(query, params).fetchall()
+    return [serialize_complaint(row) for row in rows]
+
+
+def get_complaint_detail(conn: sqlite3.Connection, complaint_id: int) -> Optional[dict]:
+    """Fetch a single complaint along with its assignment log and status history."""
+    row = conn.execute(
+        """
+        SELECT
+            c.*,
+            d.name AS department_name,
+            u.full_name AS citizen_name,
+            u.email AS citizen_email,
+            u.user_uid AS citizen_uid
+        FROM complaints c
+        JOIN users u ON u.id = c.citizen_id
+        LEFT JOIN departments d ON d.id = c.department_id
+        WHERE c.id = ?
+        """,
+        (complaint_id,),
+    ).fetchone()
+    if row is None:
+        return None
+
+    detail = serialize_complaint(row)
+    history_rows = conn.execute(
+        """
+        SELECT h.id, h.old_status, h.new_status, h.note, h.changed_at, u.full_name AS changed_by_name, u.role AS changed_by_role
+        FROM complaint_status_history h
+        JOIN users u ON u.id = h.changed_by
+        WHERE h.complaint_id = ?
+        ORDER BY h.changed_at ASC, h.id ASC
+        """,
+        (complaint_id,),
+    ).fetchall()
+    detail["status_history"] = [dict(h) for h in history_rows]
+
+    assignment_rows = conn.execute(
+        """
+        SELECT a.id, a.notes, a.assigned_at, d.name AS department_name, u.full_name AS assigned_by_name
+        FROM assignments a
+        JOIN departments d ON d.id = a.department_id
+        JOIN users u ON u.id = a.assigned_by
+        WHERE a.complaint_id = ?
+        ORDER BY a.assigned_at DESC, a.id DESC
+        """,
+        (complaint_id,),
+    ).fetchall()
+    detail["assignments"] = [dict(a) for a in assignment_rows]
+    return detail
+
+
+def assign_complaint_to_department(
+    conn: sqlite3.Connection,
+    complaint_id: int,
+    department_id: int,
+    admin_user_id: int,
+    notes: Optional[str] = None,
+) -> dict:
+    """Assign a complaint to a department, save assignment record, and update status."""
+    complaint = conn.execute(
+        "SELECT id, status FROM complaints WHERE id = ?",
+        (complaint_id,),
+    ).fetchone()
+    if complaint is None:
+        raise LookupError("Complaint not found.")
+
+    if complaint["status"] == "Resolved":
+        raise ValueError("Resolved complaints cannot be reassigned.")
+
+    department = conn.execute(
+        "SELECT id, name FROM departments WHERE id = ?",
+        (department_id,),
+    ).fetchone()
+    if department is None:
+        raise LookupError("Selected department does not exist.")
+
+    old_status = complaint["status"]
+    new_status = "Assigned" if old_status in ("Pending Review", "Assigned") else old_status
+    cleaned_notes = (notes or "").strip() or None
+
+    conn.execute(
+        """
+        INSERT INTO assignments (complaint_id, department_id, assigned_by, notes)
+        VALUES (?, ?, ?, ?)
+        """,
+        (complaint_id, department_id, admin_user_id, cleaned_notes),
+    )
+
+    conn.execute(
+        """
+        UPDATE complaints
+        SET department_id = ?, status = ?, updated_at = datetime('now')
+        WHERE id = ?
+        """,
+        (department_id, new_status, complaint_id),
+    )
+
+    history_note = f"Assigned to {department['name']} department"
+    if cleaned_notes:
+        history_note = f"{history_note}: {cleaned_notes}"
+
+    conn.execute(
+        """
+        INSERT INTO complaint_status_history (complaint_id, old_status, new_status, changed_by, note)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (complaint_id, old_status, new_status, admin_user_id, history_note),
+    )
+    conn.commit()
+    return get_complaint_detail(conn, complaint_id)
 
 
 def _migrate_complaints_schema_if_needed(conn: sqlite3.Connection) -> None:
