@@ -303,6 +303,194 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
         self.assertEqual(staff_response.status_code, 200)
         self.assertEqual(staff_response.get_json()["user"]["department_name"], "Water")
 
+    def test_configured_admin_can_be_added_without_replacing_existing_users(self) -> None:
+        before = sqlite3.connect(self.db_path)
+        try:
+            before_count = before.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        finally:
+            before.close()
+
+        configured_app = create_test_app(
+            {
+                "TESTING": True,
+                "DATABASE": self.db_path,
+                "UPLOAD_FOLDER": os.path.join(self.temp_dir.name, "uploads"),
+                "SECRET_KEY": "additional-admin-test",
+            },
+            env_overrides={
+                "CIVIC_ADMIN_EMAIL": "another.admin@example.org",
+                "CIVIC_ADMIN_PASSWORD": "AnotherAdminPass123",
+            },
+        )
+        client = configured_app.test_client()
+        login = client.post(
+            "/api/auth/admin/login",
+            json={"email": "another.admin@example.org", "password": "AnotherAdminPass123"},
+        )
+        self.assertEqual(login.status_code, 200)
+        self.assertEqual(client.get("/admin").status_code, 200)
+
+        after = sqlite3.connect(self.db_path)
+        try:
+            after_count = after.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            self.assertEqual(after_count, before_count + 1)
+        finally:
+            after.close()
+
+    def test_all_role_logins_redirect_correctly_and_reject_wrong_credentials(self) -> None:
+        anonymous = self.app.test_client()
+        landing_html = anonymous.get("/").get_data(as_text=True)
+        self.assertIn("Citizen Login", landing_html)
+        self.assertIn("Administrator Login", landing_html)
+        self.assertIn("Staff Login", landing_html)
+        for path, endpoint in (
+            ("/login", "/api/auth/login"),
+            ("/admin/login", "/api/auth/admin/login"),
+            ("/staff/login", "/api/auth/staff/login"),
+        ):
+            page = anonymous.get(path)
+            self.assertEqual(page.status_code, 200)
+            self.assertIn('name="email"', page.get_data(as_text=True))
+            self.assertIn('name="password"', page.get_data(as_text=True))
+            self.assertIn(f'data-endpoint="{endpoint}"', page.get_data(as_text=True))
+
+        citizen = self.app.test_client()
+        citizen.post(
+            "/api/auth/register",
+            json={"full_name": "Role Test Citizen", "email": "role.citizen@example.org", "password": "CitizenPass123"},
+        )
+        citizen.post("/api/auth/logout")
+        citizen_login = citizen.post(
+            "/api/auth/login",
+            json={"email": "role.citizen@example.org", "password": "CitizenPass123"},
+        )
+        self.assertEqual(citizen_login.status_code, 200)
+        self.assertEqual(citizen_login.get_json()["redirect_url"], "/citizen")
+        self.assertEqual(citizen.get("/citizen").status_code, 200)
+        self.assertEqual(citizen.get("/admin").status_code, 302)
+        self.assertEqual(citizen.get("/admin").location, "/citizen")
+        self.assertEqual(
+            citizen.post(
+                "/api/auth/admin/login",
+                json={"email": "role.citizen@example.org", "password": "CitizenPass123"},
+            ).status_code,
+            403,
+        )
+
+        admin = self.app.test_client()
+        admin_login = admin.post(
+            "/api/auth/admin/login",
+            json={"email": "admin@civicconnect.local", "password": "TestAdminPass123"},
+        )
+        self.assertEqual(admin_login.status_code, 200)
+        self.assertEqual(admin_login.get_json()["redirect_url"], "/admin")
+        self.assertEqual(admin.get("/admin").status_code, 200)
+        self.assertEqual(
+            admin.post(
+                "/api/auth/admin/login",
+                json={"email": "admin@civicconnect.local", "password": "wrong-password"},
+            ).status_code,
+            401,
+        )
+
+        staff = self.app.test_client()
+        staff_login = staff.post(
+            "/api/auth/staff/login",
+            json={"email": "staff.water@civicconnect.local", "password": "TestStaffPass123"},
+        )
+        self.assertEqual(staff_login.status_code, 200)
+        self.assertEqual(staff_login.get_json()["redirect_url"], "/staff")
+        self.assertEqual(staff.get("/staff").status_code, 200)
+        self.assertEqual(staff.get("/admin").status_code, 302)
+        self.assertEqual(staff.get("/admin").location, "/staff")
+        self.assertEqual(
+            staff.post(
+                "/api/auth/admin/login",
+                json={"email": "staff.water@civicconnect.local", "password": "TestStaffPass123"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            staff.post(
+                "/api/auth/staff/login",
+                json={"email": "missing@example.org", "password": "some-password"},
+            ).status_code,
+            401,
+        )
+
+    def test_first_admin_cli_bootstrap_is_local_and_one_time(self) -> None:
+        clean_db = os.path.join(self.temp_dir.name, "first_admin.db")
+        clean_app = create_test_app(
+            {"TESTING": True, "DATABASE": clean_db, "SECRET_KEY": "bootstrap-test"},
+            provision_test_accounts=False,
+        )
+        runner = clean_app.test_cli_runner()
+        result = runner.invoke(
+            args=["create-admin"],
+            input="First Administrator\nfirst.admin@example.org\nSafeBootstrapPass123\nSafeBootstrapPass123\n",
+        )
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertIn("Administrator account created", result.output)
+
+        client = clean_app.test_client()
+        login = client.post(
+            "/api/auth/admin/login",
+            json={"email": "first.admin@example.org", "password": "SafeBootstrapPass123"},
+        )
+        self.assertEqual(login.status_code, 200)
+        self.assertEqual(login.get_json()["redirect_url"], "/admin")
+
+        second_result = runner.invoke(args=["create-admin"], input="")
+        self.assertNotEqual(second_result.exit_code, 0)
+        self.assertIn("administrator already exists", second_result.output.lower())
+
+    def test_admin_can_create_staff_accounts_without_exposing_password_hash(self) -> None:
+        admin = self.app.test_client()
+        self.assertEqual(
+            admin.post(
+                "/api/auth/admin/login",
+                json={"email": "admin@civicconnect.local", "password": "TestAdminPass123"},
+            ).status_code,
+            200,
+        )
+        departments = admin.get("/api/departments").get_json()["departments"]
+        water_id = next(item["id"] for item in departments if item["name"] == "Water")
+        payload = {
+            "full_name": "New Water Officer",
+            "email": "new.water.officer@example.org",
+            "password": "NewWaterOfficer123",
+            "department_id": water_id,
+        }
+        created = admin.post("/api/admin/staff", json=payload)
+        self.assertEqual(created.status_code, 201)
+        staff_data = created.get_json()["user"]
+        self.assertEqual(staff_data["role"], "staff")
+        self.assertEqual(staff_data["department_name"], "Water")
+        self.assertNotIn("password_hash", staff_data)
+
+        staff = self.app.test_client()
+        login = staff.post(
+            "/api/auth/staff/login",
+            json={"email": payload["email"], "password": payload["password"]},
+        )
+        self.assertEqual(login.status_code, 200)
+        self.assertEqual(login.get_json()["redirect_url"], "/staff")
+        self.assertEqual(staff.get("/staff").status_code, 200)
+        self.assertEqual(
+            staff.post("/api/admin/staff", json=payload).status_code,
+            403,
+        )
+
+        duplicate = admin.post("/api/admin/staff", json=payload)
+        self.assertEqual(duplicate.status_code, 409)
+
+        citizen = self.app.test_client()
+        citizen.post(
+            "/api/auth/register",
+            json={"full_name": "Blocked Citizen", "email": "blocked@example.org", "password": "CitizenPass123"},
+        )
+        self.assertEqual(citizen.post("/api/admin/staff", json=payload).status_code, 403)
+
 
 if __name__ == "__main__":
     unittest.main()

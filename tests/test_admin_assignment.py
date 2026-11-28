@@ -95,6 +95,9 @@ class AdminDashboardAndAssignmentTestCase(unittest.TestCase):
         self.assertIn('id="admin-status-chart"', html)
         self.assertIn("chart.js", html)
         self.assertIn('id="chart-pending">2</strong>', html)
+        self.assertIn('id="staff-create-form"', html)
+        self.assertIn('name="email"', html)
+        self.assertIn('name="department_id"', html)
         self.assertIn(self.complaint1["complaint_code"], html)
         self.assertIn(self.complaint2["complaint_code"], html)
 
@@ -224,6 +227,51 @@ class AdminDashboardAndAssignmentTestCase(unittest.TestCase):
             ).status_code,
             403,
         )
+
+    def test_admin_created_staff_receives_assigned_complaint_and_resolves_it(self) -> None:
+        self._login_admin()
+        departments = {
+            item["name"]: item["id"]
+            for item in self.admin_client.get("/api/departments").get_json()["departments"]
+        }
+        created = self.admin_client.post(
+            "/api/admin/staff",
+            json={
+                "full_name": "New Water Officer",
+                "email": "new.water@example.org",
+                "password": "StrongWaterPass123",
+                "department_id": departments["Water"],
+            },
+        )
+        self.assertEqual(created.status_code, 201)
+
+        assigned = self.admin_client.post(
+            f"/api/admin/complaints/{self.complaint1['id']}/assign",
+            json={"department_id": departments["Water"]},
+        )
+        self.assertEqual(assigned.status_code, 200)
+
+        staff_login = self.staff_client.post(
+            "/api/auth/staff/login",
+            json={"email": "new.water@example.org", "password": "StrongWaterPass123"},
+        )
+        self.assertEqual(staff_login.status_code, 200)
+        self.assertEqual(staff_login.get_json()["redirect_url"], "/staff")
+        staff_list = self.staff_client.get("/api/staff/complaints").get_json()["complaints"]
+        self.assertEqual([item["id"] for item in staff_list], [self.complaint1["id"]])
+
+        started = self.staff_client.post(f"/api/staff/complaints/{self.complaint1['id']}/start")
+        self.assertEqual(started.status_code, 200)
+        resolved = self.staff_client.post(
+            f"/api/staff/complaints/{self.complaint1['id']}/resolve",
+            json={"resolution_note": "Repaired the leaking valve assembly."},
+        )
+        self.assertEqual(resolved.status_code, 200)
+
+        citizen_complaints = self.citizen_client.get("/api/citizen/complaints").get_json()["complaints"]
+        citizen_view = next(item for item in citizen_complaints if item["id"] == self.complaint1["id"])
+        self.assertEqual(citizen_view["status"], "Resolved")
+        self.assertEqual(citizen_view["department_name"], "Water")
 
 
 if __name__ == "__main__":

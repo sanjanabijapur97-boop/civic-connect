@@ -27,7 +27,25 @@ python -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
-The app creates `instance/civic_connect.db` and the upload folder on startup. Citizen accounts can be created through the Register page. Administrator and department accounts are provisioned from environment variables; no administrator or staff passwords are built into the application.
+The app creates `instance/civic_connect.db` and the upload folder on startup. Citizen accounts can be created through the Register page. No administrator or staff passwords are built into the application.
+
+### Create the first administrator
+
+Create the first admin from the local project directory:
+
+```powershell
+python -m flask --app app create-admin
+```
+
+The command asks for the admin's name, email, and a password (entered without echoing it). It refuses to create an administrator if one already exists and refuses email addresses already used by another role. The password is stored as a hash. This is a local, one-time setup command; there is no public administrator registration page.
+
+Sign in at `/admin/login` using the email and password entered in the command.
+
+### Create department staff
+
+An administrator signs in at `/admin/login`, then uses **Create Department Staff Account** on the Administrator Dashboard. Enter the staff member's name, work email, department, and password. The account is saved in SQLite with the `staff` role and selected department; its password is stored as a hash. The staff member signs in at `/staff/login` using the email and password set by the administrator.
+
+The environment variables below can also provision or update role-account credentials during startup. Keep the values private and out of Git. Existing users and complaint data are preserved.
 
 Generate a random session key and set it in the current PowerShell session:
 
@@ -48,7 +66,7 @@ Set a matching email and password pair for each staff department you need:
 - `CIVIC_STAFF_WATER_EMAIL` and `CIVIC_STAFF_WATER_PASSWORD`
 - `CIVIC_STAFF_OTHER_EMAIL` and `CIVIC_STAFF_OTHER_PASSWORD`
 
-Accounts are added to SQLite on startup. If an address is already assigned to an account with another role or department, startup reports a configuration error. Keep the environment values private and out of Git. Existing accounts and complaint data are preserved.
+Accounts are added to SQLite on startup. If an address is already assigned to an account with another role or department, startup reports a configuration error.
 
 ## Run locally
 

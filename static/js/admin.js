@@ -130,6 +130,36 @@ document.addEventListener("DOMContentLoaded", () => {
     const statusSelect = document.getElementById("admin-filter-status");
     const tbody = document.getElementById("admin-complaints-tbody");
     const globalAlert = document.getElementById("admin-global-alert");
+    const staffCreateForm = document.getElementById("staff-create-form");
+    const staffAccountAlert = document.getElementById("staff-account-alert");
+    const staffCreateButton = document.getElementById("staff-create-submit");
+
+    if (staffCreateForm) {
+        staffCreateForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            if (staffCreateButton) staffCreateButton.disabled = true;
+            try {
+                const payload = Object.fromEntries(new FormData(staffCreateForm).entries());
+                payload.department_id = Number(payload.department_id);
+                const response = await fetch(staffCreateForm.dataset.endpoint, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                });
+                const data = await response.json();
+                if (!response.ok) {
+                    showAlert(staffAccountAlert, data.error || "Could not create staff account.", "error");
+                    return;
+                }
+                showAlert(staffAccountAlert, `${data.message} Sign-in email: ${data.user.email}.`, "success");
+                staffCreateForm.reset();
+            } catch (_error) {
+                showAlert(staffAccountAlert, "Network error while creating staff account.", "error");
+            } finally {
+                if (staffCreateButton) staffCreateButton.disabled = false;
+            }
+        });
+    }
 
     const modal = document.getElementById("review-modal");
     const closeModalBtn = document.getElementById("close-modal-btn");

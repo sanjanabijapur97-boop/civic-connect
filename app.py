@@ -4,6 +4,7 @@ import secrets
 from functools import wraps
 from typing import Optional
 
+import click
 from flask import (
     Flask,
     g,
@@ -22,6 +23,7 @@ from db import (
     ALLOWED_CATEGORIES,
     assign_complaint_to_department,
     close_db,
+    create_department_staff,
     generate_unique_complaint_code,
     generate_unique_user_id,
     get_admin_complaint_summary,
@@ -325,6 +327,42 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             complaints=complaints,
             departments=departments,
             categories=ALLOWED_CATEGORIES,
+        )
+
+    @app.route("/api/admin/staff", methods=["POST"])
+    @require_role("admin", is_api=True)
+    def api_admin_create_staff():
+        payload = _request_data()
+        full_name = _text_value(payload.get("full_name"))
+        email = _text_value(payload.get("email")).lower()
+        password = payload.get("password")
+        raw_department_id = payload.get("department_id")
+
+        if not isinstance(password, str):
+            password = ""
+        if len(full_name) < 2 or len(full_name) > 100:
+            return jsonify({"error": "Full name must be between 2 and 100 characters."}), 400
+        if len(email) > 254 or not EMAIL_PATTERN.fullmatch(email):
+            return jsonify({"error": "Please provide a valid email address."}), 400
+        if len(password) < 8 or len(password) > 128:
+            return jsonify({"error": "Staff password must be between 8 and 128 characters."}), 400
+        try:
+            department_id = int(raw_department_id)
+        except (TypeError, ValueError):
+            return jsonify({"error": "Please select a valid department."}), 400
+
+        try:
+            staff_user = create_department_staff(
+                get_db(), full_name, email, password, department_id
+            )
+        except LookupError as exc:
+            return jsonify({"error": str(exc)}), 404
+        except FileExistsError as exc:
+            return jsonify({"error": str(exc)}), 409
+
+        return (
+            jsonify({"message": f"Staff account created for {staff_user['department_name']}.", "user": staff_user}),
+            201,
         )
 
     @app.route("/staff")
@@ -783,6 +821,46 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             "SELECT id, name, description FROM departments ORDER BY id ASC"
         ).fetchall()
         return jsonify({"departments": [dict(row) for row in rows]}), 200
+
+    @app.cli.command("create-admin")
+    def create_admin_command():
+        """Create the first administrator using the local terminal (one time)."""
+        conn = get_db()
+        admin = conn.execute("SELECT id FROM users WHERE role = 'admin' LIMIT 1").fetchone()
+        if admin is not None:
+            raise click.ClickException(
+                "An administrator already exists. Sign in and create staff accounts from the Admin Dashboard."
+            )
+
+        full_name = click.prompt("Administrator name").strip()
+        email = click.prompt("Administrator email").strip().lower()
+        if len(full_name) < 2 or len(full_name) > 100:
+            raise click.ClickException("Name must be between 2 and 100 characters.")
+        if len(email) > 254 or not EMAIL_PATTERN.fullmatch(email):
+            raise click.ClickException("Enter a valid email address.")
+        if get_user_by_email(conn, email) is not None:
+            raise click.ClickException("That email is already registered to another account.")
+
+        password = click.prompt(
+            "Administrator password", hide_input=True, confirmation_prompt=True
+        )
+        if len(password) < 10 or len(password) > 128:
+            raise click.ClickException("Password must be between 10 and 128 characters.")
+
+        cursor = conn.execute(
+            """
+            INSERT INTO users (user_uid, full_name, email, password_hash, role, department_id)
+            VALUES (?, ?, ?, ?, 'admin', NULL)
+            """,
+            (
+                generate_unique_user_id(conn, "admin"),
+                full_name,
+                email,
+                generate_password_hash(password),
+            ),
+        )
+        conn.commit()
+        click.echo(f"Administrator account created: {email} (user ID {cursor.lastrowid}).")
 
     return app
 

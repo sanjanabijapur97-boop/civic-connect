@@ -70,6 +70,46 @@
     </p>
 </section>
 
+<section class="card" aria-labelledby="create-staff-title">
+    <div class="section-head">
+        <div>
+            <h2 id="create-staff-title">Create Department Staff Account</h2>
+            <p class="subtitle">Create a staff login and link it to the department whose complaints they will handle.</p>
+        </div>
+    </div>
+    <div id="staff-account-alert" class="alert hidden" role="alert"></div>
+    <form id="staff-create-form" data-endpoint="{{ url_for('api_admin_create_staff') }}">
+        <div class="form-row">
+            <div class="form-group">
+                <label for="staff-account-name">Staff member name *</label>
+                <input id="staff-account-name" name="full_name" type="text" required minlength="2" maxlength="100" autocomplete="name">
+            </div>
+            <div class="form-group">
+                <label for="staff-account-email">Work email *</label>
+                <input id="staff-account-email" name="email" type="email" required maxlength="254" autocomplete="email">
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label for="staff-account-department">Department *</label>
+                <select id="staff-account-department" name="department_id" required>
+                    <option value="">Select department</option>
+                    {% for dept in departments %}
+                        <option value="{{ dept.id }}">{{ dept.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="staff-account-password">Staff password *</label>
+                <input id="staff-account-password" name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password">
+            </div>
+        </div>
+        <div class="form-actions">
+            <button id="staff-create-submit" type="submit" class="btn btn-primary">Create Staff Account</button>
+        </div>
+    </form>
+</section>
+
 <section class="card filter-bar">
     <div class="admin-filter-controls" data-api-url="{{ url_for('api_admin_list_complaints') }}">
         <div class="form-group">

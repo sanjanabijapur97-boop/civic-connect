@@ -32,12 +32,12 @@ ROLE_UID_PREFIX = {
     "staff": "STF",
 }
 
-DEFAULT_STAFF_ACCOUNTS = [
-    ("Transport Operations Officer", "staff.transport@civicconnect.local", "Public Transport"),
-    ("Sanitation Field Officer", "staff.sanitation@civicconnect.local", "Sanitation"),
-    ("Electricity Grid Officer", "staff.electricity@civicconnect.local", "Electricity"),
-    ("Water Works Officer", "staff.water@civicconnect.local", "Water"),
-    ("General Civic Officer", "staff.other@civicconnect.local", "Other"),
+DEPARTMENT_STAFF_PROFILES = [
+    ("Transport Operations Officer", "Public Transport"),
+    ("Sanitation Field Officer", "Sanitation"),
+    ("Electricity Grid Officer", "Electricity"),
+    ("Water Works Officer", "Water"),
+    ("General Civic Officer", "Other"),
 ]
 
 
@@ -113,6 +113,39 @@ def get_user_by_id(conn: sqlite3.Connection, user_id: int) -> Optional[sqlite3.R
         """,
         (user_id,),
     ).fetchone()
+
+
+def create_department_staff(
+    conn: sqlite3.Connection,
+    full_name: str,
+    email: str,
+    password: str,
+    department_id: int,
+) -> dict:
+    """Create a staff login bound to one department and return its safe user record."""
+    department = conn.execute(
+        "SELECT id FROM departments WHERE id = ?", (department_id,)
+    ).fetchone()
+    if department is None:
+        raise LookupError("Selected department does not exist.")
+    if get_user_by_email(conn, email) is not None:
+        raise FileExistsError("An account with this email already exists.")
+
+    cursor = conn.execute(
+        """
+        INSERT INTO users (user_uid, full_name, email, password_hash, role, department_id)
+        VALUES (?, ?, ?, ?, 'staff', ?)
+        """,
+        (
+            generate_unique_user_id(conn, "staff"),
+            full_name,
+            email,
+            generate_password_hash(password),
+            department_id,
+        ),
+    )
+    conn.commit()
+    return serialize_user(get_user_by_id(conn, cursor.lastrowid))
 
 
 def serialize_user(row: sqlite3.Row) -> dict:
@@ -720,7 +753,7 @@ def _migrate_complaints_schema_if_needed(conn: sqlite3.Connection) -> None:
 
 
 def _seed_defaults(conn: sqlite3.Connection) -> None:
-    """Seed core departments, demo administrator, and demo department staff idempotently."""
+    """Seed departments and only explicitly configured role accounts."""
     for name, description in DEFAULT_DEPARTMENTS:
         conn.execute(
             "INSERT OR IGNORE INTO departments (name, description) VALUES (?, ?)",
@@ -731,8 +764,8 @@ def _seed_defaults(conn: sqlite3.Connection) -> None:
     admin_password = os.environ.get("CIVIC_ADMIN_PASSWORD", "")
     if bool(admin_email_value) != bool(admin_password):
         raise ValueError("Set both CIVIC_ADMIN_EMAIL and CIVIC_ADMIN_PASSWORD to provision an administrator.")
-    admin_email = (admin_email_value or "admin@civicconnect.local").lower()
     if admin_password:
+        admin_email = admin_email_value.lower()
         existing_admin = get_user_by_email(conn, admin_email)
         if existing_admin is None:
             conn.execute(
@@ -761,8 +794,8 @@ def _seed_defaults(conn: sqlite3.Connection) -> None:
     citizen_password = os.environ.get("CIVIC_CITIZEN_PASSWORD", "")
     if bool(citizen_email_value) != bool(citizen_password):
         raise ValueError("Set both optional CIVIC_CITIZEN_EMAIL and CIVIC_CITIZEN_PASSWORD values.")
-    citizen_email = (citizen_email_value or "citizen@civicconnect.local").lower()
     if citizen_password:
+        citizen_email = citizen_email_value.lower()
         existing_citizen = get_user_by_email(conn, citizen_email)
         if existing_citizen is None:
             conn.execute(
@@ -786,7 +819,7 @@ def _seed_defaults(conn: sqlite3.Connection) -> None:
     dept_rows = conn.execute("SELECT id, name FROM departments").fetchall()
     dept_map = {row["name"]: row["id"] for row in dept_rows}
 
-    for full_name, _default_email, dept_name in DEFAULT_STAFF_ACCOUNTS:
+    for full_name, dept_name in DEPARTMENT_STAFF_PROFILES:
         department_key = dept_name.upper().replace(" ", "_")
         email_key = f"CIVIC_STAFF_{department_key}_EMAIL"
         password_key = f"CIVIC_STAFF_{department_key}_PASSWORD"
