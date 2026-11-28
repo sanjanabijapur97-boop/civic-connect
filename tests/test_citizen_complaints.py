@@ -333,6 +333,73 @@ class CitizenComplaintTestCase(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_legacy_upgrade_preserves_assignment_and_status_history(self) -> None:
+        from db import init_db
+
+        legacy_db = os.path.join(self.temp_dir.name, "legacy_workflow.db")
+        conn = sqlite3.connect(legacy_db)
+        conn.executescript(
+            """
+            CREATE TABLE departments (id INTEGER PRIMARY KEY, name TEXT, description TEXT);
+            INSERT INTO departments VALUES (1, 'Water', 'Water department');
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY, user_uid TEXT, full_name TEXT, email TEXT,
+                password_hash TEXT, role TEXT, department_id INTEGER, created_at TEXT
+            );
+            INSERT INTO users VALUES
+                (1, 'CIT-OLD', 'Legacy Citizen', 'legacy@example.com', 'hash', 'citizen', NULL, '2026-01-01'),
+                (2, 'ADM-OLD', 'Legacy Admin', 'admin.old@example.com', 'hash', 'admin', NULL, '2026-01-01');
+            CREATE TABLE complaints (
+                id INTEGER PRIMARY KEY, complaint_code TEXT, citizen_id INTEGER,
+                category TEXT, description TEXT, photo_path TEXT, location_text TEXT,
+                status TEXT, department_id INTEGER, resolution_note TEXT,
+                created_at TEXT, updated_at TEXT
+            );
+            INSERT INTO complaints VALUES
+                (1, 'CC-OLD-123', 1, 'Water', 'Old report details', NULL, 'Old Road', 'Assigned', 1, NULL,
+                 '2026-01-01', '2026-01-02');
+            CREATE TABLE assignments (
+                id INTEGER PRIMARY KEY, complaint_id INTEGER, department_id INTEGER,
+                assigned_by INTEGER, notes TEXT, assigned_at TEXT
+            );
+            INSERT INTO assignments VALUES (7, 1, 1, 2, 'Existing dispatch note', '2026-01-02');
+            CREATE TABLE complaint_status_history (
+                id INTEGER PRIMARY KEY, complaint_id INTEGER, old_status TEXT,
+                new_status TEXT, changed_by INTEGER, note TEXT, changed_at TEXT
+            );
+            INSERT INTO complaint_status_history VALUES
+                (11, 1, NULL, 'Pending Review', 1, 'Original report', '2026-01-01'),
+                (12, 1, 'Pending Review', 'Assigned', 2, 'Assigned to Water', '2026-01-02');
+            """
+        )
+        conn.commit()
+        conn.close()
+
+        init_db(legacy_db)
+
+        conn = sqlite3.connect(legacy_db)
+        try:
+            complaint = conn.execute(
+                "SELECT complaint_code, status, department_id FROM complaints WHERE id = 1"
+            ).fetchone()
+            self.assertEqual(complaint, ("CC-OLD-123", "Assigned", 1))
+            history = conn.execute(
+                "SELECT id, old_status, new_status, note FROM complaint_status_history WHERE complaint_id = 1 ORDER BY id"
+            ).fetchall()
+            self.assertEqual(
+                history,
+                [
+                    (11, None, "Pending Review", "Original report"),
+                    (12, "Pending Review", "Assigned", "Assigned to Water"),
+                ],
+            )
+            assignment = conn.execute(
+                "SELECT id, complaint_id, notes FROM assignments WHERE complaint_id = 1"
+            ).fetchone()
+            self.assertEqual(assignment, (7, 1, "Existing dispatch note"))
+        finally:
+            conn.close()
+
     def test_non_citizen_cannot_access_citizen_complaint_api(self) -> None:
         # Unauthenticated
         self.assertEqual(

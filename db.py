@@ -631,7 +631,7 @@ def _ensure_location_columns(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_complaints_schema_if_needed(conn: sqlite3.Connection) -> None:
-    """Upgrade an older Phase-1 complaints schema in-place while preserving users."""
+    """Upgrade an older complaints schema while preserving related workflow data."""
     table_sql_row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='complaints'"
     ).fetchone()
@@ -648,8 +648,18 @@ def _migrate_complaints_schema_if_needed(conn: sqlite3.Connection) -> None:
     if "title" in cols and "Pending Review" in table_sql:
         return
 
+    # Keep child records before rebuilding complaints. In particular, status history
+    # is the citizen-facing audit trail and must survive an upgrade.
     conn.execute("PRAGMA foreign_keys = OFF;")
     existing = conn.execute("SELECT * FROM complaints").fetchall()
+    related_rows = {}
+    for table in ("assignments", "complaint_status_history"):
+        table_exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+        ).fetchone()
+        related_rows[table] = (
+            conn.execute(f"SELECT * FROM {table}").fetchall() if table_exists else []
+        )
     conn.execute("DROP TABLE IF EXISTS complaint_status_history;")
     conn.execute("DROP TABLE IF EXISTS assignments;")
     conn.execute("DROP TABLE IF EXISTS complaints;")
@@ -687,6 +697,25 @@ def _migrate_complaints_schema_if_needed(conn: sqlite3.Connection) -> None:
                 row_dict["updated_at"],
             ),
         )
+
+    # Restore the columns understood by the current schema. This also handles
+    # older versions that stored a smaller set of fields in these tables.
+    for table in ("assignments", "complaint_status_history"):
+        target_columns = {
+            row["name"]
+            for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+        for row in related_rows[table]:
+            values = {key: value for key, value in dict(row).items() if key in target_columns}
+            if not values:
+                continue
+            columns = list(values)
+            placeholders = ", ".join("?" for _ in columns)
+            column_sql = ", ".join(f'"{column}"' for column in columns)
+            conn.execute(
+                f"INSERT INTO {table} ({column_sql}) VALUES ({placeholders})",
+                [values[column] for column in columns],
+            )
     conn.execute("PRAGMA foreign_keys = ON;")
 
 
