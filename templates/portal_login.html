@@ -7,6 +7,9 @@
     <span class="role-tag role-{{ portal_role }}">{{ portal_role | upper }} PORTAL</span>
     <h1>{{ portal_title }}</h1>
     <p class="subtitle">{{ portal_subtitle }}</p>
+    {% if portal_role in ['admin', 'staff'] %}
+        <p class="login-help">Use an email provisioned for this role. Accounts are managed by the Civic Connect administrator.</p>
+    {% endif %}
 
     <div id="auth-message" class="alert hidden" role="alert"></div>
 

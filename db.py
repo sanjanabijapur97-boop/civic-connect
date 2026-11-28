@@ -729,7 +729,8 @@ def _seed_defaults(conn: sqlite3.Connection) -> None:
 
     admin_email = os.environ.get("CIVIC_ADMIN_EMAIL", "admin@civicconnect.local").strip().lower()
     admin_password = os.environ.get("CIVIC_ADMIN_PASSWORD", "Admin@123")
-    if get_user_by_email(conn, admin_email) is None:
+    existing_admin = get_user_by_email(conn, admin_email)
+    if existing_admin is None:
         conn.execute(
             """
             INSERT INTO users (user_uid, full_name, email, password_hash, role, department_id)
@@ -741,6 +742,13 @@ def _seed_defaults(conn: sqlite3.Connection) -> None:
                 admin_email,
                 generate_password_hash(admin_password),
             ),
+        )
+    elif existing_admin["role"] != "admin":
+        raise ValueError(f"Configured administrator email {admin_email} belongs to another role.")
+    elif "CIVIC_ADMIN_PASSWORD" in os.environ:
+        conn.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ?",
+            (generate_password_hash(admin_password), existing_admin["id"]),
         )
 
     demo_citizen_email = os.environ.get("CIVIC_CITIZEN_EMAIL", "citizen@civicconnect.local").strip().lower()
@@ -778,6 +786,57 @@ def _seed_defaults(conn: sqlite3.Connection) -> None:
                     dept_map.get(dept_name),
                 ),
             )
+
+        # Optional provisioned staff accounts let deployments use real work email
+        # addresses without opening staff registration to the public.
+        department_key = dept_name.upper().replace(" ", "_")
+        configured_email = os.environ.get(
+            f"CIVIC_STAFF_{department_key}_EMAIL", ""
+        ).strip().lower()
+        if not configured_email:
+            continue
+
+        configured_password = os.environ.get(
+            f"CIVIC_STAFF_{department_key}_PASSWORD", ""
+        )
+        if configured_email == normalized_email:
+            if configured_password:
+                default_staff = get_user_by_email(conn, normalized_email)
+                if default_staff and default_staff["role"] == "staff":
+                    conn.execute(
+                        "UPDATE users SET password_hash = ? WHERE id = ?",
+                        (generate_password_hash(configured_password), default_staff["id"]),
+                    )
+            continue
+        if not configured_password:
+            raise ValueError(
+                f"Set CIVIC_STAFF_{department_key}_PASSWORD with the configured staff email."
+            )
+        existing = get_user_by_email(conn, configured_email)
+        if existing is not None:
+            if existing["role"] != "staff" or existing["department_id"] != dept_map.get(dept_name):
+                raise ValueError(
+                    f"Configured staff email {configured_email} is already used by another account."
+                )
+            conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (generate_password_hash(configured_password), existing["id"]),
+            )
+            continue
+
+        conn.execute(
+            """
+            INSERT INTO users (user_uid, full_name, email, password_hash, role, department_id)
+            VALUES (?, ?, ?, ?, 'staff', ?)
+            """,
+            (
+                generate_unique_user_id(conn, "staff"),
+                full_name,
+                configured_email,
+                generate_password_hash(configured_password),
+                dept_map.get(dept_name),
+            ),
+        )
 
 
 def init_db(db_path: str) -> None:

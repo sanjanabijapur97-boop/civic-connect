@@ -2,6 +2,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from app import create_app
 
@@ -246,6 +247,39 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
         self.assertEqual(staff_user["role"], "staff")
         self.assertEqual(staff_user["department_name"], "Water")
         self.assertEqual(self.client.get("/staff").status_code, 200)
+
+    def test_configured_admin_and_department_emails_can_sign_in(self) -> None:
+        configured_db = os.path.join(self.temp_dir.name, "configured_accounts.db")
+        account_env = {
+            "CIVIC_ADMIN_EMAIL": "administrator@sample.gov",
+            "CIVIC_ADMIN_PASSWORD": "NewAdminPass123",
+            "CIVIC_STAFF_WATER_EMAIL": "water.team@sample.gov",
+            "CIVIC_STAFF_WATER_PASSWORD": "NewWaterPass123",
+        }
+        with patch.dict(os.environ, account_env):
+            configured_app = create_app(
+                {
+                    "TESTING": True,
+                    "DATABASE": configured_db,
+                    "SECRET_KEY": "configured-login-test",
+                }
+            )
+
+        client = configured_app.test_client()
+        admin_response = client.post(
+            "/api/auth/admin/login",
+            data={"email": " Administrator@Sample.gov ", "password": "NewAdminPass123"},
+        )
+        self.assertEqual(admin_response.status_code, 200)
+        self.assertEqual(admin_response.get_json()["user"]["role"], "admin")
+
+        client.post("/api/auth/logout")
+        staff_response = client.post(
+            "/api/auth/staff/login",
+            json={"email": "WATER.TEAM@SAMPLE.GOV", "password": "NewWaterPass123"},
+        )
+        self.assertEqual(staff_response.status_code, 200)
+        self.assertEqual(staff_response.get_json()["user"]["department_name"], "Water")
 
 
 if __name__ == "__main__":

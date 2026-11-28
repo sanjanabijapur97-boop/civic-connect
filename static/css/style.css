@@ -138,6 +138,16 @@ body {
     margin: 0.5rem 0 0.25rem;
 }
 
+.login-help {
+    margin-top: 0.8rem;
+    padding: 0.65rem 0.8rem;
+    border-left: 3px solid var(--primary);
+    border-radius: 6px;
+    background: #f0f7f9;
+    color: var(--muted);
+    font-size: 0.86rem;
+}
+
 .role-tag {
     display: inline-block;
     font-size: 0.75rem;
