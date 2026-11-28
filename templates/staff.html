@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+
+{% block title %}Department Staff Dashboard - Civic Connect{% endblock %}
+
+{% block content %}
+<section class="dashboard-header card">
+    <div class="profile-banner">
+        <div class="profile-avatar staff-avatar" aria-hidden="true">S</div>
+        <div class="profile-meta">
+            <span class="role-tag role-staff">DEPARTMENT STAFF PORTAL</span>
+            <h1>{{ current_user.full_name }}</h1>
+            <p class="profile-details">
+                <span><strong>Staff ID:</strong> {{ current_user.user_uid }}</span>
+                <span>&middot;</span>
+                <span><strong>Department:</strong> {{ current_user.department_name or "Unassigned" }}</span>
+                <span>&middot;</span>
+                <span><strong>Email:</strong> {{ current_user.email }}</span>
+            </p>
+        </div>
+    </div>
+</section>
+
+<section class="summary-grid" aria-label="Department complaint summary">
+    <div class="card stat-card">
+        <span class="stat-label">Total Assigned</span>
+        <strong id="staff-stat-total" class="stat-value">{{ summary.total_assigned }}</strong>
+    </div>
+    <div class="card stat-card stat-pending">
+        <span class="stat-label">Pending</span>
+        <strong id="staff-stat-pending" class="stat-value">{{ summary.pending }}</strong>
+    </div>
+    <div class="card stat-card stat-progress">
+        <span class="stat-label">In Progress</span>
+        <strong id="staff-stat-in-progress" class="stat-value">{{ summary.in_progress }}</strong>
+    </div>
+    <div class="card stat-card stat-resolved">
+        <span class="stat-label">Resolved</span>
+        <strong id="staff-stat-resolved" class="stat-value">{{ summary.resolved }}</strong>
+    </div>
+</section>
+
+<section class="card filter-bar">
+    <div class="staff-filter-controls" data-api-url="{{ url_for('api_staff_list_complaints') }}">
+        <div class="form-group">
+            <label for="staff-search">Search Assigned Complaints</label>
+            <input
+                type="search"
+                id="staff-search"
+                placeholder="Search ID, title, location, or citizen..."
+            >
+        </div>
+
+        <div class="form-group">
+            <label for="staff-filter-status">Status</label>
+            <select id="staff-filter-status">
+                <option value="">All Statuses</option>
+                <option value="Assigned">Assigned (Pending)</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Resolved">Resolved</option>
+            </select>
+        </div>
+
+        <div class="filter-summary">
+            Showing <strong id="staff-visible-count">{{ complaints | length }}</strong> complaint(s)
+        </div>
+    </div>
+</section>
+
+<section class="card">
+    <div class="section-head">
+        <div>
+            <h2>Assigned Complaints &mdash; {{ current_user.department_name or "Department" }}</h2>
+            <p class="subtitle">Open any complaint to inspect details, start work, or submit a resolution note.</p>
+        </div>
+    </div>
+
+    <div id="staff-global-alert" class="alert hidden" role="alert"></div>
+
+    <div class="table-responsive">
+        <table class="complaints-table">
+            <thead>
+                <tr>
+                    <th>Complaint ID</th>
+                    <th>Title &amp; Location</th>
+                    <th>Category</th>
+                    <th>Citizen</th>
+                    <th>Status</th>
+                    <th>Updated</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="staff-complaints-tbody">
+                {% if complaints %}
+                    {% for item in complaints %}
+                        <tr data-complaint-id="{{ item.id }}">
+                            <td><span class="complaint-code">{{ item.complaint_code }}</span></td>
+                            <td>
+                                <div class="table-title">{{ item.title }}</div>
+                                <div class="table-sub">{{ item.location_text }}</div>
+                            </td>
+                            <td><span class="category-chip">{{ item.category }}</span></td>
+                            <td>
+                                <div>{{ item.citizen_name }}</div>
+                                <div class="table-sub">{{ item.citizen_uid }}</div>
+                            </td>
+                            <td>
+                                <span class="status-badge status-{{ item.status | lower | replace(' ', '-') }}">
+                                    {{ item.status }}
+                                </span>
+                            </td>
+                            <td class="table-sub">{{ item.updated_at[:16] }}</td>
+                            <td>
+                                <div class="table-actions">
+                                    <button
+                                        type="button"
+                                        class="btn btn-primary btn-sm staff-detail-btn"
+                                        data-complaint-id="{{ item.id }}"
+                                    >
+                                        View Details
+                                    </button>
+                                    {% if item.status == 'Assigned' %}
+                                        <button
+                                            type="button"
+                                            class="btn btn-secondary btn-sm staff-quick-start-btn"
+                                            data-complaint-id="{{ item.id }}"
+                                        >
+                                            Start Work
+                                        </button>
+                                    {% endif %}
+                                </div>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="7" class="empty-cell">No complaints are currently assigned to your department.</td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<div id="staff-detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="staff-modal-title">
+    <div class="modal-dialog card">
+        <div class="modal-header">
+            <div>
+                <span id="staff-modal-code" class="complaint-code"></span>
+                <span id="staff-modal-status" class="status-badge"></span>
+                <h2 id="staff-modal-title">Complaint Details</h2>
+            </div>
+            <button id="staff-close-modal-btn" type="button" class="btn btn-outline btn-sm">Close</button>
+        </div>
+
+        <div id="staff-modal-alert" class="alert hidden" role="alert"></div>
+
+        <div class="detail-meta-grid">
+            <div><strong>Category:</strong> <span id="staff-modal-category"></span></div>
+            <div><strong>Submitted:</strong> <span id="staff-modal-created-at"></span></div>
+            <div><strong>Location:</strong> <span id="staff-modal-location"></span></div>
+            <div><strong>Citizen:</strong> <span id="staff-modal-citizen"></span></div>
+            <div><strong>Department:</strong> <span id="staff-modal-department"></span></div>
+        </div>
+
+        <div class="detail-block">
+            <h3>Description</h3>
+            <p id="staff-modal-description"></p>
+        </div>
+
+        <div id="staff-modal-image-block" class="detail-block hidden">
+            <h3>Uploaded Photo</h3>
+            <img id="staff-modal-image" class="modal-image" alt="Complaint photo evidence">
+        </div>
+
+        <div id="staff-resolution-display" class="resolution-box hidden">
+            <strong>Resolution Note:</strong> <span id="staff-resolution-text"></span>
+        </div>
+
+        <div id="staff-actions-box" class="assign-box">
+            <h3>Work &amp; Resolution Actions</h3>
+            <div class="form-actions" id="staff-start-work-row">
+                <button id="staff-start-work-btn" type="button" class="btn btn-primary">Start Work</button>
+                <span class="table-sub">Marks this complaint as In Progress.</span>
+            </div>
+
+            <form id="staff-resolve-form">
+                <div class="form-group">
+                    <label for="staff-resolution-note">Resolution Note *</label>
+                    <textarea
+                        id="staff-resolution-note"
+                        name="resolution_note"
+                        rows="3"
+                        required
+                        minlength="5"
+                        maxlength="1000"
+                        placeholder="Describe the repair or action taken to resolve this issue..."
+                    ></textarea>
+                </div>
+                <div class="form-actions">
+                    <button id="staff-resolve-btn" type="submit" class="btn btn-success">Resolve Complaint</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="detail-block">
+            <h3>Status History</h3>
+            <ul id="staff-modal-history" class="history-list"></ul>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/staff.js') }}"></script>
+{% endblock %}

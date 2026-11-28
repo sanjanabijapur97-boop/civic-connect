@@ -705,3 +705,40 @@ body {
     background: var(--bg);
     border-radius: 4px;
 }
+
+/* Department Staff Dashboard */
+.staff-avatar {
+    background: linear-gradient(135deg, #065f46, #059669);
+}
+
+.staff-filter-controls {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr auto;
+    gap: 1rem;
+    align-items: end;
+}
+
+.staff-filter-controls .form-group {
+    margin-top: 0;
+}
+
+@media (max-width: 720px) {
+    .staff-filter-controls {
+        grid-template-columns: 1fr;
+    }
+}
+
+.table-actions {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.btn-success {
+    background: #059669;
+    color: #ffffff;
+}
+
+.btn-success:hover {
+    background: #047857;
+}

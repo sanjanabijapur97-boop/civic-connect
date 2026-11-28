@@ -29,11 +29,16 @@ from db import (
     get_citizen_complaints,
     get_complaint_detail,
     get_db,
+    get_department_complaints,
+    get_staff_complaint_detail,
+    get_staff_complaint_summary,
     get_user_by_email,
     get_user_by_id,
     init_db,
+    resolve_complaint,
     serialize_complaint,
     serialize_user,
+    start_complaint_work,
 )
 
 ROLE_LOGIN_ENDPOINT = {
@@ -309,7 +314,19 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
     @app.route("/staff")
     @require_role("staff")
     def staff_dashboard():
-        return render_template("dashboard.html", dashboard_title="Department Staff Dashboard")
+        conn = get_db()
+        dept_id = g.user.get("department_id")
+        if dept_id is None:
+            summary = {"total_assigned": 0, "pending": 0, "in_progress": 0, "resolved": 0}
+            complaints = []
+        else:
+            summary = get_staff_complaint_summary(conn, dept_id)
+            complaints = get_department_complaints(conn, dept_id)
+        return render_template(
+            "staff.html",
+            summary=summary,
+            complaints=complaints,
+        )
 
     @app.route("/uploads/<path:filename>")
     def uploaded_file(filename: str):
@@ -321,6 +338,13 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             owner = get_db().execute(
                 "SELECT 1 FROM complaints WHERE photo_path = ? AND citizen_id = ?",
                 (safe_name, g.user["id"]),
+            ).fetchone()
+            if owner is None:
+                return jsonify({"error": "Forbidden."}), 403
+        elif g.user["role"] == "staff":
+            owner = get_db().execute(
+                "SELECT 1 FROM complaints WHERE photo_path = ? AND department_id = ?",
+                (safe_name, g.user.get("department_id")),
             ).fetchone()
             if owner is None:
                 return jsonify({"error": "Forbidden."}), 403
@@ -491,6 +515,98 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
                     ),
                     "complaint": updated_complaint,
                     "summary": get_admin_complaint_summary(conn),
+                }
+            ),
+            200,
+        )
+
+    # ------------------------------------------------------------------
+    # Department Staff Complaint Processing API Routes
+    # ------------------------------------------------------------------
+    @app.route("/api/staff/complaints", methods=["GET"])
+    @require_role("staff", is_api=True)
+    def api_staff_list_complaints():
+        dept_id = g.user.get("department_id")
+        if dept_id is None:
+            return jsonify({"error": "Staff account is not linked to a department."}), 403
+
+        status_filter = (request.args.get("status") or "").strip() or None
+        search_query = (request.args.get("q") or "").strip() or None
+
+        conn = get_db()
+        complaints = get_department_complaints(
+            conn,
+            dept_id,
+            status_filter=status_filter,
+            search_query=search_query,
+        )
+        summary = get_staff_complaint_summary(conn, dept_id)
+        return jsonify({"complaints": complaints, "summary": summary}), 200
+
+    @app.route("/api/staff/complaints/<int:complaint_id>", methods=["GET"])
+    @require_role("staff", is_api=True)
+    def api_staff_complaint_detail(complaint_id: int):
+        try:
+            detail = get_staff_complaint_detail(
+                get_db(), complaint_id, g.user.get("department_id")
+            )
+        except LookupError as exc:
+            return jsonify({"error": str(exc)}), 404
+        except PermissionError as exc:
+            return jsonify({"error": str(exc)}), 403
+
+        return jsonify({"complaint": detail}), 200
+
+    @app.route("/api/staff/complaints/<int:complaint_id>/start", methods=["POST"])
+    @require_role("staff", is_api=True)
+    def api_staff_start_work(complaint_id: int):
+        conn = get_db()
+        try:
+            updated = start_complaint_work(conn, complaint_id, g.user)
+        except LookupError as exc:
+            return jsonify({"error": str(exc)}), 404
+        except PermissionError as exc:
+            return jsonify({"error": str(exc)}), 403
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+
+        return (
+            jsonify(
+                {
+                    "message": f"Complaint {updated['complaint_code']} is now In Progress.",
+                    "complaint": updated,
+                    "summary": get_staff_complaint_summary(
+                        conn, g.user["department_id"]
+                    ),
+                }
+            ),
+            200,
+        )
+
+    @app.route("/api/staff/complaints/<int:complaint_id>/resolve", methods=["POST"])
+    @require_role("staff", is_api=True)
+    def api_staff_resolve_complaint(complaint_id: int):
+        payload = request.get_json(silent=True) or request.form
+        resolution_note = payload.get("resolution_note") or ""
+
+        conn = get_db()
+        try:
+            updated = resolve_complaint(conn, complaint_id, g.user, resolution_note)
+        except LookupError as exc:
+            return jsonify({"error": str(exc)}), 404
+        except PermissionError as exc:
+            return jsonify({"error": str(exc)}), 403
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+
+        return (
+            jsonify(
+                {
+                    "message": f"Complaint {updated['complaint_code']} has been resolved.",
+                    "complaint": updated,
+                    "summary": get_staff_complaint_summary(
+                        conn, g.user["department_id"]
+                    ),
                 }
             ),
             200,

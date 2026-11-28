@@ -388,6 +388,199 @@ def assign_complaint_to_department(
     return get_complaint_detail(conn, complaint_id)
 
 
+def get_staff_complaint_summary(conn: sqlite3.Connection, department_id: int) -> dict:
+    """Return assigned complaint summary counts for a specific department."""
+    row = conn.execute(
+        """
+        SELECT
+            COUNT(*) AS total_assigned,
+            COALESCE(SUM(CASE WHEN status = 'Assigned' THEN 1 ELSE 0 END), 0) AS pending,
+            COALESCE(SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END), 0) AS in_progress,
+            COALESCE(SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END), 0) AS resolved
+        FROM complaints
+        WHERE department_id = ?
+        """,
+        (department_id,),
+    ).fetchone()
+    return {
+        "total_assigned": row["total_assigned"],
+        "pending": row["pending"],
+        "in_progress": row["in_progress"],
+        "resolved": row["resolved"],
+    }
+
+
+def get_department_complaints(
+    conn: sqlite3.Connection,
+    department_id: int,
+    status_filter: Optional[str] = None,
+    search_query: Optional[str] = None,
+) -> list[dict]:
+    """Fetch complaints assigned strictly to `department_id`."""
+    query = """
+        SELECT
+            c.*,
+            d.name AS department_name,
+            u.full_name AS citizen_name,
+            u.email AS citizen_email,
+            u.user_uid AS citizen_uid
+        FROM complaints c
+        JOIN users u ON u.id = c.citizen_id
+        LEFT JOIN departments d ON d.id = c.department_id
+        WHERE c.department_id = ?
+    """
+    params: list = [department_id]
+
+    if status_filter:
+        query += " AND c.status = ?"
+        params.append(status_filter)
+
+    if search_query:
+        like_term = f"%{search_query.strip()}%"
+        query += """
+            AND (
+                c.complaint_code LIKE ?
+                OR c.title LIKE ?
+                OR c.location_text LIKE ?
+                OR u.full_name LIKE ?
+            )
+        """
+        params.extend([like_term, like_term, like_term, like_term])
+
+    query += " ORDER BY c.updated_at DESC, c.id DESC"
+    rows = conn.execute(query, params).fetchall()
+    return [serialize_complaint(row) for row in rows]
+
+
+def _get_owned_department_complaint(
+    conn: sqlite3.Connection,
+    complaint_id: int,
+    department_id: Optional[int],
+) -> sqlite3.Row:
+    """Fetch complaint and verify it is assigned to the staff member's department."""
+    complaint = conn.execute(
+        "SELECT id, status, department_id FROM complaints WHERE id = ?",
+        (complaint_id,),
+    ).fetchone()
+    if complaint is None:
+        raise LookupError("Complaint not found.")
+    if department_id is None or complaint["department_id"] != department_id:
+        raise PermissionError(
+            "Forbidden: this complaint is not assigned to your department."
+        )
+    return complaint
+
+
+def get_staff_complaint_detail(
+    conn: sqlite3.Connection,
+    complaint_id: int,
+    department_id: Optional[int],
+) -> dict:
+    """Return full complaint detail only if assigned to `department_id`."""
+    _get_owned_department_complaint(conn, complaint_id, department_id)
+    return get_complaint_detail(conn, complaint_id)
+
+
+def start_complaint_work(
+    conn: sqlite3.Connection,
+    complaint_id: int,
+    staff_user: dict,
+) -> dict:
+    """Transition an Assigned department complaint to In Progress and log history."""
+    complaint = _get_owned_department_complaint(
+        conn, complaint_id, staff_user.get("department_id")
+    )
+    if complaint["status"] != "Assigned":
+        raise ValueError(
+            f"Only Assigned complaints can be started (current status: {complaint['status']})."
+        )
+
+    conn.execute(
+        """
+        UPDATE complaints
+        SET status = 'In Progress', updated_at = datetime('now')
+        WHERE id = ?
+        """,
+        (complaint_id,),
+    )
+    conn.execute(
+        """
+        UPDATE assignments
+        SET assigned_staff_id = COALESCE(assigned_staff_id, ?)
+        WHERE id = (
+            SELECT id FROM assignments
+            WHERE complaint_id = ? AND department_id = ?
+            ORDER BY id DESC LIMIT 1
+        )
+        """,
+        (staff_user["id"], complaint_id, staff_user["department_id"]),
+    )
+    conn.execute(
+        """
+        INSERT INTO complaint_status_history (complaint_id, old_status, new_status, changed_by, note)
+        VALUES (?, 'Assigned', 'In Progress', ?, ?)
+        """,
+        (
+            complaint_id,
+            staff_user["id"],
+            f"Work started by {staff_user['full_name']}",
+        ),
+    )
+    conn.commit()
+    return get_complaint_detail(conn, complaint_id)
+
+
+def resolve_complaint(
+    conn: sqlite3.Connection,
+    complaint_id: int,
+    staff_user: dict,
+    resolution_note: str,
+) -> dict:
+    """Resolve an Assigned or In Progress department complaint with a resolution note."""
+    complaint = _get_owned_department_complaint(
+        conn, complaint_id, staff_user.get("department_id")
+    )
+    if complaint["status"] not in ("Assigned", "In Progress"):
+        raise ValueError(
+            f"Complaint cannot be resolved from status '{complaint['status']}'."
+        )
+
+    cleaned_note = (resolution_note or "").strip()
+    if len(cleaned_note) < 5 or len(cleaned_note) > 1000:
+        raise ValueError("Resolution note must be between 5 and 1000 characters.")
+
+    old_status = complaint["status"]
+    conn.execute(
+        """
+        UPDATE complaints
+        SET status = 'Resolved', resolution_note = ?, updated_at = datetime('now')
+        WHERE id = ?
+        """,
+        (cleaned_note, complaint_id),
+    )
+    conn.execute(
+        """
+        UPDATE assignments
+        SET assigned_staff_id = COALESCE(assigned_staff_id, ?)
+        WHERE id = (
+            SELECT id FROM assignments
+            WHERE complaint_id = ? AND department_id = ?
+            ORDER BY id DESC LIMIT 1
+        )
+        """,
+        (staff_user["id"], complaint_id, staff_user["department_id"]),
+    )
+    conn.execute(
+        """
+        INSERT INTO complaint_status_history (complaint_id, old_status, new_status, changed_by, note)
+        VALUES (?, ?, 'Resolved', ?, ?)
+        """,
+        (complaint_id, old_status, staff_user["id"], f"Resolved: {cleaned_note}"),
+    )
+    conn.commit()
+    return get_complaint_detail(conn, complaint_id)
+
+
 def _migrate_complaints_schema_if_needed(conn: sqlite3.Connection) -> None:
     """Upgrade an older Phase-1 complaints schema in-place while preserving users."""
     table_sql_row = conn.execute(
