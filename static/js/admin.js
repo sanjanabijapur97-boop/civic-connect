@@ -1,16 +1,3 @@
-function escapeHtml(value) {
-    return String(value ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-}
-
-function statusSlug(status) {
-    return String(status || "").toLowerCase().replace(/\s+/g, "-");
-}
-
 function showAlert(el, message, type) {
     if (!el) return;
     el.textContent = message;
@@ -21,6 +8,28 @@ function hideAlert(el) {
     if (!el) return;
     el.textContent = "";
     el.className = "alert hidden";
+}
+
+let adminStatusChart = null;
+
+function updateAdminStatusChart(summary) {
+    if (!summary) return;
+    const counts = [
+        summary.pending_review,
+        summary.assigned,
+        summary.in_progress,
+        summary.resolved,
+    ].map((count) => Number(count) || 0);
+
+    ["pending", "assigned", "progress", "resolved"].forEach((key, index) => {
+        const countEl = document.getElementById(`chart-${key}`);
+        if (countEl) countEl.textContent = String(counts[index]);
+    });
+
+    if (adminStatusChart) {
+        adminStatusChart.data.datasets[0].data = counts;
+        adminStatusChart.update();
+    }
 }
 
 function updateAdminSummary(summary) {
@@ -34,6 +43,7 @@ function updateAdminSummary(summary) {
     if (pendingEl) pendingEl.textContent = summary.pending_review;
     if (progressEl) progressEl.textContent = summary.in_progress;
     if (resolvedEl) resolvedEl.textContent = summary.resolved;
+    updateAdminStatusChart(summary);
 }
 
 function renderAdminTable(complaints) {
@@ -90,6 +100,30 @@ function renderAdminTable(complaints) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+    const chartCanvas = document.getElementById("admin-status-chart");
+    if (chartCanvas && window.Chart) {
+        adminStatusChart = new Chart(chartCanvas, {
+            type: "bar",
+            data: {
+                labels: ["Pending Review", "Assigned", "In Progress", "Resolved"],
+                datasets: [{
+                    label: "Complaints",
+                    data: [chartCanvas.dataset.pending, chartCanvas.dataset.assigned,
+                        chartCanvas.dataset.progress, chartCanvas.dataset.resolved].map(Number),
+                    backgroundColor: ["#d97706", "#0284c7", "#1d4ed8", "#059669"],
+                    borderRadius: 6,
+                    maxBarThickness: 54,
+                }],
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+            },
+        });
+    }
+
     const filterContainer = document.querySelector(".admin-filter-controls");
     const searchInput = document.getElementById("admin-search");
     const categorySelect = document.getElementById("admin-filter-category");
@@ -109,12 +143,6 @@ document.addEventListener("DOMContentLoaded", () => {
     let searchTimer = null;
     let adminDetailMap = null;
     let adminDetailMarker = null;
-
-    function buildOsmUrl(lat, lng) {
-        const fLat = Number(lat).toFixed(6);
-        const fLng = Number(lng).toFixed(6);
-        return `https://www.openstreetmap.org/?mlat=${fLat}&mlon=${fLng}#map=17/${fLat}/${fLng}`;
-    }
 
     function renderAdminDetailMap(lat, lng) {
         const mapBlock = document.getElementById("admin-modal-map-block");

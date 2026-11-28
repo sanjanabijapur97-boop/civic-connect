@@ -139,6 +139,23 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
         )
         self.assertEqual(dup.status_code, 409)
 
+    def test_registration_validates_field_bounds_and_malformed_json(self) -> None:
+        invalid_payloads = [
+            {"full_name": "A", "email": "a@example.com", "password": "Password123"},
+            {"full_name": "Valid Citizen", "email": "not-an-email", "password": "Password123"},
+            {"full_name": "Valid Citizen", "email": "a@example.com", "password": "x" * 129},
+            {"full_name": ["unexpected"], "email": "a@example.com", "password": "Password123"},
+        ]
+        for payload in invalid_payloads:
+            response = self.client.post("/api/auth/register", json=payload)
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("error", response.get_json())
+
+        self.assertEqual(
+            self.client.post("/api/auth/register", json=["unexpected"]).status_code,
+            400,
+        )
+
     def test_citizen_login_and_logout_flow(self) -> None:
         self.client.post(
             "/api/auth/register",

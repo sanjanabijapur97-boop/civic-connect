@@ -96,6 +96,8 @@ class CitizenComplaintTestCase(unittest.TestCase):
         # Owner can fetch uploaded photo; another citizen cannot
         img_res = self.client.get(complaint["photo_url"])
         self.assertEqual(img_res.status_code, 200)
+        self.assertEqual(img_res.headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(img_res.headers.get("Cache-Control"), "private, no-store")
         img_res.close()
 
         other_client = self.app.test_client()
@@ -124,6 +126,13 @@ class CitizenComplaintTestCase(unittest.TestCase):
 
     def test_complaint_input_location_and_image_validation(self) -> None:
         self._register_citizen(self.client, "Test Citizen", "valid@example.com")
+
+        malformed = self.client.post(
+            "/api/citizen/complaints",
+            json={"title": 42, "description": ["bad type"]},
+        )
+        self.assertEqual(malformed.status_code, 400)
+        self.assertIn("error", malformed.get_json())
 
         # Missing map coordinates
         missing_coords = self.client.post(

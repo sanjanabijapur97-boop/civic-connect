@@ -45,6 +45,31 @@
     </div>
 </section>
 
+<section class="card status-chart-card" aria-labelledby="status-chart-title">
+    <div class="section-head">
+        <div>
+            <h2 id="status-chart-title">Complaint Status Overview</h2>
+            <p class="subtitle">Current platform totals by workflow status.</p>
+        </div>
+    </div>
+    <div class="status-chart-wrap">
+        <canvas id="admin-status-chart" role="img" aria-label="Complaint totals by status"
+            data-pending="{{ summary.pending_review }}"
+            data-assigned="{{ summary.assigned }}"
+            data-progress="{{ summary.in_progress }}"
+            data-resolved="{{ summary.resolved }}"></canvas>
+    </div>
+    <p class="chart-text-summary">
+        Pending Review: <strong id="chart-pending">{{ summary.pending_review }}</strong>
+        <span aria-hidden="true">&middot;</span>
+        Assigned: <strong id="chart-assigned">{{ summary.assigned }}</strong>
+        <span aria-hidden="true">&middot;</span>
+        In Progress: <strong id="chart-progress">{{ summary.in_progress }}</strong>
+        <span aria-hidden="true">&middot;</span>
+        Resolved: <strong id="chart-resolved">{{ summary.resolved }}</strong>
+    </p>
+</section>
+
 <section class="card filter-bar">
     <div class="admin-filter-controls" data-api-url="{{ url_for('api_admin_list_complaints') }}">
         <div class="form-group">
@@ -238,5 +263,6 @@
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     crossorigin=""
 ></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script src="{{ url_for('static', filename='js/admin.js') }}"></script>
 {% endblock %}

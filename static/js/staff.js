@@ -1,16 +1,3 @@
-function escapeHtml(value) {
-    return String(value ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-}
-
-function statusSlug(status) {
-    return String(status || "").toLowerCase().replace(/\s+/g, "-");
-}
-
 function showStaffAlert(el, message, type) {
     if (!el) return;
     el.textContent = message;
@@ -109,12 +96,6 @@ document.addEventListener("DOMContentLoaded", () => {
     let searchTimer = null;
     let staffDetailMap = null;
     let staffDetailMarker = null;
-
-    function buildOsmUrl(lat, lng) {
-        const fLat = Number(lat).toFixed(6);
-        const fLng = Number(lng).toFixed(6);
-        return `https://www.openstreetmap.org/?mlat=${fLat}&mlon=${fLng}#map=17/${fLat}/${fLng}`;
-    }
 
     function renderStaffDetailMap(lat, lng) {
         const mapBlock = document.getElementById("staff-modal-map-block");

@@ -3,25 +3,6 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const DEFAULT_MAP_CENTER = [20.5937, 78.9629];
 const DEFAULT_MAP_ZOOM = 5;
 
-function escapeHtml(value) {
-    return String(value ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-}
-
-function statusSlug(status) {
-    return String(status || "").toLowerCase().replace(/\s+/g, "-");
-}
-
-function buildOsmUrl(lat, lng) {
-    const fLat = Number(lat).toFixed(6);
-    const fLng = Number(lng).toFixed(6);
-    return `https://www.openstreetmap.org/?mlat=${fLat}&mlon=${fLng}#map=17/${fLat}/${fLng}`;
-}
-
 function showComplaintAlert(messageHtml, type) {
     const alertEl = document.getElementById("complaint-alert");
     if (!alertEl) return;

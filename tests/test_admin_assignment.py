@@ -92,6 +92,9 @@ class AdminDashboardAndAssignmentTestCase(unittest.TestCase):
         self.assertIn("Pending Review", html)
         self.assertIn("In Progress", html)
         self.assertIn("Resolved", html)
+        self.assertIn('id="admin-status-chart"', html)
+        self.assertIn("chart.js", html)
+        self.assertIn('id="chart-pending">2</strong>', html)
         self.assertIn(self.complaint1["complaint_code"], html)
         self.assertIn(self.complaint2["complaint_code"], html)
 

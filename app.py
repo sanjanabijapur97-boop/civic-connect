@@ -1,4 +1,5 @@
 import os
+import re
 import secrets
 from functools import wraps
 from typing import Optional
@@ -56,6 +57,18 @@ ROLE_DASHBOARD_ENDPOINT = {
 
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
+EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+
+def _text_value(value) -> str:
+    """Return trimmed user text, treating JSON values of other types as invalid."""
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _request_data():
+    """Read object-shaped JSON or normal form fields without accepting JSON arrays."""
+    payload = request.get_json(silent=True)
+    return payload if isinstance(payload, dict) else request.form
 
 
 def _is_valid_image_header(header: bytes, ext: str) -> bool:
@@ -173,11 +186,13 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
 
     def _authenticate_portal(expected_role: str):
         """Authenticate an existing account and enforce the portal's expected role."""
-        payload = request.get_json(silent=True) or request.form
-        email = (payload.get("email") or "").strip().lower()
-        password = payload.get("password") or ""
+        payload = _request_data()
+        email = _text_value(payload.get("email")).lower()
+        password = payload.get("password")
+        if not isinstance(password, str):
+            password = ""
 
-        if not email or not password:
+        if not email or not password or len(email) > 254 or len(password) > 1024:
             return jsonify({"error": "Email and password are required."}), 400
 
         user = get_user_by_email(get_db(), email)
@@ -350,7 +365,10 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             if owner is None:
                 return jsonify({"error": "Forbidden."}), 403
 
-        return send_from_directory(app.config["UPLOAD_FOLDER"], safe_name)
+        response = send_from_directory(app.config["UPLOAD_FOLDER"], safe_name)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
 
     # ------------------------------------------------------------------
     # Citizen Complaint API Routes
@@ -374,11 +392,11 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
     @app.route("/api/citizen/complaints", methods=["POST"])
     @require_role("citizen", is_api=True)
     def api_create_citizen_complaint():
-        data = request.form if request.form else (request.get_json(silent=True) or {})
-        title = (data.get("title") or "").strip()
-        description = (data.get("description") or "").strip()
-        category = (data.get("category") or "").strip()
-        location_text = (data.get("location") or data.get("location_text") or "").strip()
+        data = _request_data()
+        title = _text_value(data.get("title"))
+        description = _text_value(data.get("description"))
+        category = _text_value(data.get("category"))
+        location_text = _text_value(data.get("location") or data.get("location_text"))
         raw_lat = data.get("latitude")
         raw_lng = data.get("longitude")
 
@@ -532,9 +550,15 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
     @app.route("/api/admin/complaints/<int:complaint_id>/assign", methods=["POST"])
     @require_role("admin", is_api=True)
     def api_admin_assign_complaint(complaint_id: int):
-        payload = request.get_json(silent=True) or request.form
+        payload = _request_data()
         raw_dept_id = payload.get("department_id")
         notes = payload.get("notes")
+
+        if notes is not None and not isinstance(notes, str):
+            return jsonify({"error": "Assignment notes must be text."}), 400
+        notes = _text_value(notes)
+        if len(notes) > 300:
+            return jsonify({"error": "Assignment notes must be 300 characters or fewer."}), 400
 
         try:
             department_id = int(raw_dept_id)
@@ -635,8 +659,10 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
     @app.route("/api/staff/complaints/<int:complaint_id>/resolve", methods=["POST"])
     @require_role("staff", is_api=True)
     def api_staff_resolve_complaint(complaint_id: int):
-        payload = request.get_json(silent=True) or request.form
+        payload = _request_data()
         resolution_note = payload.get("resolution_note") or ""
+        if not isinstance(resolution_note, str):
+            return jsonify({"error": "Resolution note must be text."}), 400
 
         conn = get_db()
         try:
@@ -666,8 +692,8 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
     # ------------------------------------------------------------------
     @app.route("/api/auth/register", methods=["POST"])
     def api_register_citizen():
-        payload = request.get_json(silent=True) or request.form
-        requested_role = (payload.get("role") or "citizen").strip().lower()
+        payload = _request_data()
+        requested_role = _text_value(payload.get("role") or "citizen").lower()
 
         if requested_role != "citizen":
             return (
@@ -679,18 +705,23 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
                 403,
             )
 
-        full_name = (payload.get("full_name") or "").strip()
-        email = (payload.get("email") or "").strip().lower()
-        password = payload.get("password") or ""
+        full_name = _text_value(payload.get("full_name"))
+        email = _text_value(payload.get("email")).lower()
+        password = payload.get("password")
+        if not isinstance(password, str):
+            password = ""
 
         if not full_name or not email or not password:
             return jsonify({"error": "Full name, email, and password are required."}), 400
 
-        if "@" not in email or "." not in email.split("@")[-1]:
+        if len(full_name) < 2 or len(full_name) > 100:
+            return jsonify({"error": "Full name must be between 2 and 100 characters."}), 400
+
+        if len(email) > 254 or not EMAIL_PATTERN.fullmatch(email):
             return jsonify({"error": "Please provide a valid email address."}), 400
 
-        if len(password) < 6:
-            return jsonify({"error": "Password must be at least 6 characters long."}), 400
+        if len(password) < 6 or len(password) > 128:
+            return jsonify({"error": "Password must be between 6 and 128 characters long."}), 400
 
         conn = get_db()
         if get_user_by_email(conn, email) is not None:
