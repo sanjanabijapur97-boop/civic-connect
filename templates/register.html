@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}Citizen Registration - Civic Connect{% endblock %}
+
+{% block content %}
+<section class="auth-card card">
+    <span class="role-tag role-citizen">CITIZEN REGISTRATION</span>
+    <h1>Create Citizen Account</h1>
+    <p class="subtitle">Register to submit civic complaints and track their resolution status.</p>
+
+    <div id="auth-message" class="alert hidden" role="alert"></div>
+
+    <form id="register-form" data-endpoint="{{ url_for('api_register_citizen') }}">
+        <div class="form-group">
+            <label for="full_name">Full Name</label>
+            <input type="text" id="full_name" name="full_name" required placeholder="e.g. Aarav Sharma" autocomplete="name">
+        </div>
+
+        <div class="form-group">
+            <label for="email">Email Address</label>
+            <input type="email" id="email" name="email" required placeholder="you@example.com" autocomplete="email">
+        </div>
+
+        <div class="form-group">
+            <label for="password">Password (min 6 characters)</label>
+            <input type="password" id="password" name="password" required minlength="6" placeholder="Choose a strong password" autocomplete="new-password">
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-full">Register as Citizen</button>
+    </form>
+
+    <p class="auth-footer">
+        Already registered? <a href="{{ url_for('citizen_login_page') }}">Citizen Login</a>
+    </p>
+</section>
+{% endblock %}

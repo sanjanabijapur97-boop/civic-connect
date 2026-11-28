@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Civic Connect{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <header class="navbar">
+        <div class="container nav-inner">
+            <a class="brand" href="{{ url_for('index') }}">Civic Connect</a>
+            <nav class="nav-links">
+                {% if current_user %}
+                    <span class="user-pill">
+                        {{ current_user.full_name }} ({{ current_user.role | upper }} &middot; {{ current_user.user_uid }})
+                    </span>
+                    <button id="logout-btn" class="btn btn-outline" type="button" data-logout-url="{{ url_for('api_logout') }}">Logout</button>
+                {% else %}
+                    <a href="{{ url_for('citizen_login_page') }}">Citizen Login</a>
+                    <a href="{{ url_for('citizen_register_page') }}">Register</a>
+                    <a href="{{ url_for('admin_login_page') }}">Admin Login</a>
+                    <a href="{{ url_for('staff_login_page') }}">Staff Login</a>
+                {% endif %}
+            </nav>
+        </div>
+    </header>
+
+    <main class="container main-content">
+        {% block content %}{% endblock %}
+    </main>
+
+    <script src="{{ url_for('static', filename='js/auth.js') }}"></script>
+</body>
+</html>

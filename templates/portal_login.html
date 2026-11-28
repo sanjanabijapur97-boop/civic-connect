@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block title %}{{ portal_title }} - Civic Connect{% endblock %}
+
+{% block content %}
+<section class="auth-card card">
+    <span class="role-tag role-{{ portal_role }}">{{ portal_role | upper }} PORTAL</span>
+    <h1>{{ portal_title }}</h1>
+    <p class="subtitle">{{ portal_subtitle }}</p>
+
+    <div id="auth-message" class="alert hidden" role="alert"></div>
+
+    <form id="login-form" data-endpoint="{{ login_endpoint }}">
+        <div class="form-group">
+            <label for="email">Email Address</label>
+            <input type="email" id="email" name="email" required placeholder="you@example.com" autocomplete="email">
+        </div>
+
+        <div class="form-group">
+            <label for="password">Password</label>
+            <input type="password" id="password" name="password" required placeholder="Enter your password" autocomplete="current-password">
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-full">Sign In</button>
+    </form>
+
+    {% if portal_role == 'citizen' %}
+        <p class="auth-footer">
+            New citizen? <a href="{{ url_for('citizen_register_page') }}">Create a Citizen account</a>
+        </p>
+    {% else %}
+        <p class="auth-footer">
+            Need a citizen account instead? <a href="{{ url_for('citizen_login_page') }}">Go to Citizen Login</a>
+        </p>
+    {% endif %}
+</section>
+{% endblock %}
