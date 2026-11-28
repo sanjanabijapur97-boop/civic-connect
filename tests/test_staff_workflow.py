@@ -4,7 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from app import create_app
+from tests.test_helpers import create_test_app
 
 VALID_PNG_BYTES = (
     b"\x89PNG\r\n\x1a\n"
@@ -21,7 +21,7 @@ class DepartmentStaffWorkflowTestCase(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.temp_dir.name, "test_civic_connect.db")
         self.upload_dir = os.path.join(self.temp_dir.name, "uploads")
-        self.app = create_app(
+        self.app = create_test_app(
             {
                 "TESTING": True,
                 "DATABASE": self.db_path,
@@ -89,7 +89,7 @@ class DepartmentStaffWorkflowTestCase(unittest.TestCase):
         # Admin assigns c1 to Water and c2 to Sanitation; c3 remains Pending Review
         self.admin_client.post(
             "/api/auth/admin/login",
-            json={"email": "admin@civicconnect.local", "password": "Admin@123"},
+            json={"email": "admin@civicconnect.local", "password": "TestAdminPass123"},
         )
         depts = {
             d["name"]: d["id"]
@@ -107,13 +107,13 @@ class DepartmentStaffWorkflowTestCase(unittest.TestCase):
         # Log in Water Staff and Sanitation Staff
         self.water_staff.post(
             "/api/auth/staff/login",
-            json={"email": "staff.water@civicconnect.local", "password": "Staff@123"},
+            json={"email": "staff.water@civicconnect.local", "password": "TestStaffPass123"},
         )
         self.sanitation_staff.post(
             "/api/auth/staff/login",
             json={
                 "email": "staff.sanitation@civicconnect.local",
-                "password": "Staff@123",
+                "password": "TestStaffPass123",
             },
         )
 

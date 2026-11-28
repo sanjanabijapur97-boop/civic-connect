@@ -114,7 +114,7 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
     """Create and configure the Civic Connect Flask application."""
     app = Flask(__name__, instance_relative_config=True)
     app.config.from_mapping(
-        SECRET_KEY=os.environ.get("SECRET_KEY", "civic-connect-dev-secret-change-in-prod"),
+        SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_urlsafe(32),
         DATABASE=os.path.join(app.instance_path, "civic_connect.db"),
         UPLOAD_FOLDER=os.path.join(app.root_path, "uploads"),
         MAX_CONTENT_LENGTH=MAX_IMAGE_BYTES + 1024 * 64,

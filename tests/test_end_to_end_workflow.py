@@ -4,7 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from app import create_app
+from tests.test_helpers import create_test_app
 
 VALID_PNG_BYTES = (
     b"\x89PNG\r\n\x1a\n"
@@ -21,7 +21,7 @@ class EndToEndWorkflowTestCase(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.temp_dir.name, "e2e_civic_connect.db")
         self.upload_dir = os.path.join(self.temp_dir.name, "uploads")
-        self.app = create_app(
+        self.app = create_test_app(
             {
                 "TESTING": True,
                 "DATABASE": self.db_path,
@@ -40,7 +40,7 @@ class EndToEndWorkflowTestCase(unittest.TestCase):
         # 1. Sample Citizen logs in -> zero complaints initially (no hardcoded data)
         c_login = self.citizen.post(
             "/api/auth/login",
-            json={"email": "citizen@civicconnect.local", "password": "Citizen@123"},
+            json={"email": "citizen@civicconnect.local", "password": "TestCitizenPass123"},
         )
         self.assertEqual(c_login.status_code, 200)
 
@@ -78,7 +78,7 @@ class EndToEndWorkflowTestCase(unittest.TestCase):
         # 3. Sample Administrator logs in, reviews, and assigns to Electricity
         a_login = self.admin.post(
             "/api/auth/admin/login",
-            json={"email": "admin@civicconnect.local", "password": "Admin@123"},
+            json={"email": "admin@civicconnect.local", "password": "TestAdminPass123"},
         )
         self.assertEqual(a_login.status_code, 200)
 
@@ -110,7 +110,7 @@ class EndToEndWorkflowTestCase(unittest.TestCase):
             "/api/auth/staff/login",
             json={
                 "email": "staff.electricity@civicconnect.local",
-                "password": "Staff@123",
+                "password": "TestStaffPass123",
             },
         )
         self.assertEqual(s_login.status_code, 200)

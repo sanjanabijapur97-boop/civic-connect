@@ -4,7 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from app import create_app
+from tests.test_helpers import create_test_app
 
 VALID_PNG_BYTES = (
     b"\x89PNG\r\n\x1a\n"
@@ -21,7 +21,7 @@ class AdminDashboardAndAssignmentTestCase(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.temp_dir.name, "test_civic_connect.db")
         self.upload_dir = os.path.join(self.temp_dir.name, "uploads")
-        self.app = create_app(
+        self.app = create_test_app(
             {
                 "TESTING": True,
                 "DATABASE": self.db_path,
@@ -77,7 +77,7 @@ class AdminDashboardAndAssignmentTestCase(unittest.TestCase):
     def _login_admin(self) -> None:
         res = self.admin_client.post(
             "/api/auth/admin/login",
-            json={"email": "admin@civicconnect.local", "password": "Admin@123"},
+            json={"email": "admin@civicconnect.local", "password": "TestAdminPass123"},
         )
         self.assertEqual(res.status_code, 200)
 
@@ -211,7 +211,7 @@ class AdminDashboardAndAssignmentTestCase(unittest.TestCase):
         # Department staff cannot access admin page or admin APIs
         self.staff_client.post(
             "/api/auth/staff/login",
-            json={"email": "staff.water@civicconnect.local", "password": "Staff@123"},
+            json={"email": "staff.water@civicconnect.local", "password": "TestStaffPass123"},
         )
         self.assertEqual(self.staff_client.get("/admin").status_code, 302)
         self.assertEqual(

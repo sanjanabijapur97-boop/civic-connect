@@ -4,7 +4,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from app import create_app
+from db import init_db
+from tests.test_helpers import create_test_app
 
 
 class DatabaseAndAuthTestCase(unittest.TestCase):
@@ -13,7 +14,7 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.temp_dir.name, "test_civic_connect.db")
-        self.app = create_app(
+        self.app = create_test_app(
             {
                 "TESTING": True,
                 "DATABASE": self.db_path,
@@ -53,6 +54,27 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
             )
         finally:
             conn.close()
+
+    def test_clean_start_without_credentials_creates_schema_but_no_fake_users(self) -> None:
+        clean_db = os.path.join(self.temp_dir.name, "clean_start.db")
+        with patch.dict(os.environ, {}, clear=True):
+            clean_app = create_test_app(
+                {
+                    "TESTING": True,
+                    "DATABASE": clean_db,
+                    "SECRET_KEY": "startup-smoke-test",
+                },
+                env_overrides={},
+                provision_test_accounts=False,
+            )
+
+        conn = sqlite3.connect(clean_db)
+        try:
+            role_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            self.assertEqual(role_count, 0)
+        finally:
+            conn.close()
+        self.assertEqual(clean_app.test_client().get("/").status_code, 200)
 
     def test_citizen_registration_hashes_password_generates_unique_uid_and_sets_session(
         self,
@@ -200,14 +222,14 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
         self.assertEqual(
             self.client.post(
                 "/api/auth/login",
-                json={"email": "admin@civicconnect.local", "password": "Admin@123"},
+                json={"email": "admin@civicconnect.local", "password": "TestAdminPass123"},
             ).status_code,
             403,
         )
         self.assertEqual(
             self.client.post(
                 "/api/auth/staff/login",
-                json={"email": "admin@civicconnect.local", "password": "Admin@123"},
+                json={"email": "admin@civicconnect.local", "password": "TestAdminPass123"},
             ).status_code,
             403,
         )
@@ -215,7 +237,7 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
         # Admin succeeds on admin login portal
         admin_res = self.client.post(
             "/api/auth/admin/login",
-            json={"email": "admin@civicconnect.local", "password": "Admin@123"},
+            json={"email": "admin@civicconnect.local", "password": "TestAdminPass123"},
         )
         self.assertEqual(admin_res.status_code, 200)
         self.assertEqual(admin_res.get_json()["user"]["role"], "admin")
@@ -228,7 +250,7 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
                 "/api/auth/admin/login",
                 json={
                     "email": "staff.water@civicconnect.local",
-                    "password": "Staff@123",
+                    "password": "TestStaffPass123",
                 },
             ).status_code,
             403,
@@ -239,7 +261,7 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
             "/api/auth/staff/login",
             json={
                 "email": "staff.water@civicconnect.local",
-                "password": "Staff@123",
+                "password": "TestStaffPass123",
             },
         )
         self.assertEqual(staff_res.status_code, 200)
@@ -256,14 +278,14 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
             "CIVIC_STAFF_WATER_EMAIL": "water.team@sample.gov",
             "CIVIC_STAFF_WATER_PASSWORD": "NewWaterPass123",
         }
-        with patch.dict(os.environ, account_env):
-            configured_app = create_app(
-                {
-                    "TESTING": True,
-                    "DATABASE": configured_db,
-                    "SECRET_KEY": "configured-login-test",
-                }
-            )
+        configured_app = create_test_app(
+            {
+                "TESTING": True,
+                "DATABASE": configured_db,
+                "SECRET_KEY": "configured-login-test",
+            },
+            env_overrides=account_env,
+        )
 
         client = configured_app.test_client()
         admin_response = client.post(
