@@ -49,6 +49,8 @@ class DepartmentStaffWorkflowTestCase(unittest.TestCase):
                 "title": "Main water valve leaking",
                 "category": "Water",
                 "location": "Lakeview Road, Ward 5",
+                "latitude": "19.076090",
+                "longitude": "72.877426",
                 "description": "High-pressure water leak near Lakeview Road junction.",
                 "image": (io.BytesIO(VALID_PNG_BYTES), "valve.png"),
             },
@@ -62,6 +64,8 @@ class DepartmentStaffWorkflowTestCase(unittest.TestCase):
                 "title": "Blocked storm drain",
                 "category": "Sanitation",
                 "location": "Market Square",
+                "latitude": "19.080000",
+                "longitude": "72.880000",
                 "description": "Drain is clogged with plastic waste causing waterlogging.",
             },
             content_type="multipart/form-data",
@@ -74,6 +78,8 @@ class DepartmentStaffWorkflowTestCase(unittest.TestCase):
                 "title": "Unassigned streetlamp complaint",
                 "category": "Electricity",
                 "location": "Hilltop Lane",
+                "latitude": "19.090000",
+                "longitude": "72.890000",
                 "description": "Streetlamp near Hilltop Lane curve has been flickering.",
             },
             content_type="multipart/form-data",
@@ -178,11 +184,14 @@ class DepartmentStaffWorkflowTestCase(unittest.TestCase):
     def test_staff_start_work_and_resolve_with_note_updates_sqlite_and_citizen_view(
         self,
     ) -> None:
-        # Water staff can view complaint detail and uploaded photo
+        # Water staff can view complaint detail, coordinates, and uploaded photo
         detail_res = self.water_staff.get(
             f"/api/staff/complaints/{self.water_complaint['id']}"
         )
         self.assertEqual(detail_res.status_code, 200)
+        detail = detail_res.get_json()["complaint"]
+        self.assertAlmostEqual(detail["latitude"], 19.076090, places=5)
+        self.assertAlmostEqual(detail["longitude"], 72.877426, places=5)
         img_res = self.water_staff.get(self.water_complaint["photo_url"])
         self.assertEqual(img_res.status_code, 200)
         img_res.close()

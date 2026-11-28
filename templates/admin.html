@@ -2,6 +2,14 @@
 
 {% block title %}Administrator Dashboard - Civic Connect{% endblock %}
 
+{% block head %}
+<link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+>
+{% endblock %}
+
 {% block content %}
 <section class="dashboard-header card">
     <div class="profile-banner">
@@ -158,8 +166,25 @@
             <div><strong>Category:</strong> <span id="modal-category"></span></div>
             <div><strong>Submitted:</strong> <span id="modal-created-at"></span></div>
             <div><strong>Location:</strong> <span id="modal-location"></span></div>
+            <div><strong>Coordinates:</strong> <span id="modal-coordinates" class="coords-inline"></span></div>
             <div><strong>Citizen:</strong> <span id="modal-citizen"></span></div>
             <div><strong>Assigned Department:</strong> <span id="modal-department"></span></div>
+        </div>
+
+        <div id="admin-modal-map-block" class="detail-block hidden">
+            <div class="section-head">
+                <h3>Pinned Map Location</h3>
+                <a
+                    id="admin-view-on-map"
+                    href="#"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-outline btn-sm"
+                >
+                    View on Map
+                </a>
+            </div>
+            <div id="admin-detail-map" class="detail-map" aria-label="Complaint location map"></div>
         </div>
 
         <div class="detail-block">
@@ -209,5 +234,9 @@
 {% endblock %}
 
 {% block scripts %}
+<script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+></script>
 <script src="{{ url_for('static', filename='js/admin.js') }}"></script>
 {% endblock %}

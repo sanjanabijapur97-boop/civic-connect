@@ -581,6 +581,18 @@ def resolve_complaint(
     return get_complaint_detail(conn, complaint_id)
 
 
+def _ensure_location_columns(conn: sqlite3.Connection) -> None:
+    """Safely add latitude and longitude columns to complaints if missing."""
+    cols = {
+        row["name"]
+        for row in conn.execute("PRAGMA table_info(complaints)").fetchall()
+    }
+    if "latitude" not in cols:
+        conn.execute("ALTER TABLE complaints ADD COLUMN latitude REAL;")
+    if "longitude" not in cols:
+        conn.execute("ALTER TABLE complaints ADD COLUMN longitude REAL;")
+
+
 def _migrate_complaints_schema_if_needed(conn: sqlite3.Connection) -> None:
     """Upgrade an older Phase-1 complaints schema in-place while preserving users."""
     table_sql_row = conn.execute(
@@ -588,6 +600,8 @@ def _migrate_complaints_schema_if_needed(conn: sqlite3.Connection) -> None:
     ).fetchone()
     if table_sql_row is None:
         return
+
+    _ensure_location_columns(conn)
 
     table_sql = table_sql_row["sql"] or ""
     cols = {

@@ -1,8 +1,10 @@
 const ALLOWED_EXTENSIONS = ["png", "jpg", "jpeg", "webp"];
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const DEFAULT_MAP_CENTER = [20.5937, 78.9629];
+const DEFAULT_MAP_ZOOM = 5;
 
 function escapeHtml(value) {
-    return String(value)
+    return String(value ?? "")
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
@@ -12,6 +14,12 @@ function escapeHtml(value) {
 
 function statusSlug(status) {
     return String(status || "").toLowerCase().replace(/\s+/g, "-");
+}
+
+function buildOsmUrl(lat, lng) {
+    const fLat = Number(lat).toFixed(6);
+    const fLng = Number(lng).toFixed(6);
+    return `https://www.openstreetmap.org/?mlat=${fLat}&mlon=${fLng}#map=17/${fLat}/${fLng}`;
 }
 
 function showComplaintAlert(messageHtml, type) {
@@ -41,6 +49,12 @@ function prependRecentComplaint(complaint) {
     const emptyEl = document.getElementById("empty-recent-state");
     if (emptyEl) emptyEl.remove();
 
+    const hasCoords = complaint.latitude !== null && complaint.latitude !== undefined &&
+        complaint.longitude !== null && complaint.longitude !== undefined;
+    const coordsMarkup = hasCoords
+        ? ` &middot; <span class="coords-inline">${Number(complaint.latitude).toFixed(5)}, ${Number(complaint.longitude).toFixed(5)}</span> &middot; <a href="${escapeHtml(buildOsmUrl(complaint.latitude, complaint.longitude))}" target="_blank" rel="noopener noreferrer">View on Map</a>`
+        : "";
+
     const article = document.createElement("article");
     article.className = "complaint-row";
     article.innerHTML = `
@@ -51,7 +65,7 @@ function prependRecentComplaint(complaint) {
                 <span class="status-badge status-${statusSlug(complaint.status)}">${escapeHtml(complaint.status)}</span>
             </div>
             <h3>${escapeHtml(complaint.title)}</h3>
-            <p class="complaint-location">${escapeHtml(complaint.location_text)}</p>
+            <p class="complaint-location">${escapeHtml(complaint.location_text)}${coordsMarkup}</p>
         </div>
         <div class="complaint-row-date">${escapeHtml((complaint.created_at || "").slice(0, 16))}</div>
     `;
@@ -95,6 +109,25 @@ function renderComplaintsGrid(complaints) {
 
     container.innerHTML = complaints
         .map((item) => {
+            const hasCoords = item.latitude !== null && item.latitude !== undefined &&
+                item.longitude !== null && item.longitude !== undefined;
+            const coordsHtml = hasCoords
+                ? `
+                    <div class="coords-row">
+                        <span class="coords-inline">
+                            Lat: ${Number(item.latitude).toFixed(5)}, Lng: ${Number(item.longitude).toFixed(5)}
+                        </span>
+                        <a
+                            href="${escapeHtml(buildOsmUrl(item.latitude, item.longitude))}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="btn btn-outline btn-sm"
+                        >
+                            View on Map
+                        </a>
+                    </div>
+                `
+                : "";
             const thumbHtml = item.photo_url
                 ? `<div class="complaint-thumb"><img src="${escapeHtml(item.photo_url)}" alt="Complaint evidence for ${escapeHtml(item.complaint_code)}"></div>`
                 : "";
@@ -116,6 +149,7 @@ function renderComplaintsGrid(complaints) {
                         <span class="category-chip">${escapeHtml(item.category)}</span>
                         <span>${escapeHtml(item.location_text)}</span>
                     </div>
+                    ${coordsHtml}
                     <p class="complaint-desc">${escapeHtml(item.description)}</p>
                     ${thumbHtml}
                     <div class="complaint-footer">
@@ -139,9 +173,148 @@ document.addEventListener("DOMContentLoaded", () => {
     const previewImg = document.getElementById("image-preview");
     const clearImgBtn = document.getElementById("clear-image-btn");
 
+    // Map picker elements
+    const mapContainer = document.getElementById("complaint-map");
+    const useLocationBtn = document.getElementById("use-current-location-btn");
+    const locationStatusMsg = document.getElementById("location-status-msg");
+    const coordsDisplay = document.getElementById("selected-coords-display");
+    const viewOnMapLink = document.getElementById("form-view-on-map");
+    const latInput = document.getElementById("complaint-latitude");
+    const lngInput = document.getElementById("complaint-longitude");
+
+    let complaintMap = null;
+    let complaintMarker = null;
+
+    function updateSelectedLocation(lat, lng, panTo = false, zoomLevel = 16) {
+        const roundedLat = Number(lat).toFixed(6);
+        const roundedLng = Number(lng).toFixed(6);
+
+        if (latInput) latInput.value = roundedLat;
+        if (lngInput) lngInput.value = roundedLng;
+        if (coordsDisplay) {
+            coordsDisplay.textContent = `Selected coordinates: Lat ${roundedLat}, Lng ${roundedLng}`;
+        }
+        if (viewOnMapLink) {
+            viewOnMapLink.href = buildOsmUrl(roundedLat, roundedLng);
+            viewOnMapLink.classList.remove("hidden");
+        }
+
+        if (!complaintMap || typeof L === "undefined") return;
+
+        if (!complaintMarker) {
+            complaintMarker = L.marker([Number(roundedLat), Number(roundedLng)], {
+                draggable: true,
+            }).addTo(complaintMap);
+            complaintMarker.on("dragend", (event) => {
+                const pos = event.target.getLatLng();
+                updateSelectedLocation(pos.lat, pos.lng, false);
+                if (locationStatusMsg) {
+                    locationStatusMsg.textContent = "Marker moved. Coordinates updated.";
+                }
+            });
+        } else {
+            complaintMarker.setLatLng([Number(roundedLat), Number(roundedLng)]);
+        }
+
+        if (panTo) {
+            complaintMap.setView([Number(roundedLat), Number(roundedLng)], zoomLevel);
+        }
+    }
+
+    function clearSelectedLocation() {
+        if (latInput) latInput.value = "";
+        if (lngInput) lngInput.value = "";
+        if (coordsDisplay) {
+            coordsDisplay.textContent = "Selected coordinates: Not selected yet";
+        }
+        if (viewOnMapLink) {
+            viewOnMapLink.href = "#";
+            viewOnMapLink.classList.add("hidden");
+        }
+        if (complaintMarker && complaintMap) {
+            complaintMap.removeLayer(complaintMarker);
+            complaintMarker = null;
+        }
+        if (locationStatusMsg) {
+            locationStatusMsg.textContent = "Click anywhere on the map or drag the marker to adjust the location.";
+        }
+    }
+
+    function ensureComplaintMap() {
+        if (!mapContainer || typeof L === "undefined") return;
+
+        if (!complaintMap) {
+            complaintMap = L.map(mapContainer).setView(DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM);
+            L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+                maxZoom: 19,
+                attribution: "&copy; OpenStreetMap contributors",
+            }).addTo(complaintMap);
+
+            complaintMap.on("click", (event) => {
+                updateSelectedLocation(event.latlng.lat, event.latlng.lng, false);
+                if (locationStatusMsg) {
+                    locationStatusMsg.textContent = "Location selected from map. Drag the marker to fine-tune.";
+                }
+            });
+        }
+
+        // Leaflet needs invalidateSize after a hidden container becomes visible
+        setTimeout(() => {
+            if (complaintMap) complaintMap.invalidateSize();
+        }, 80);
+    }
+
+    if (useLocationBtn) {
+        useLocationBtn.addEventListener("click", () => {
+            ensureComplaintMap();
+            if (!navigator.geolocation) {
+                if (locationStatusMsg) {
+                    locationStatusMsg.textContent =
+                        "Geolocation is not supported by your browser. Please click on the map to select a location manually.";
+                }
+                return;
+            }
+
+            useLocationBtn.disabled = true;
+            if (locationStatusMsg) {
+                locationStatusMsg.textContent = "Fetching your current location...";
+            }
+
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    useLocationBtn.disabled = false;
+                    const { latitude, longitude } = position.coords;
+                    updateSelectedLocation(latitude, longitude, true, 16);
+                    if (locationStatusMsg) {
+                        locationStatusMsg.textContent =
+                            "Current location pinned! Drag the marker or click the map to adjust if needed.";
+                    }
+                },
+                (error) => {
+                    useLocationBtn.disabled = false;
+                    let reason = "Unable to retrieve your location.";
+                    if (error && error.code === error.PERMISSION_DENIED) {
+                        reason = "Location permission denied.";
+                    } else if (error && error.code === error.TIMEOUT) {
+                        reason = "Location request timed out.";
+                    }
+                    if (locationStatusMsg) {
+                        locationStatusMsg.textContent = `${reason} Please click anywhere on the map to select the location manually.`;
+                    }
+                },
+                {
+                    enableHighAccuracy: true,
+                    timeout: 10000,
+                    maximumAge: 0,
+                }
+            );
+        });
+    }
+
     function openFormSection() {
         if (!formSection) return;
         formSection.classList.remove("hidden");
+        ensureComplaintMap();
         formSection.scrollIntoView({ behavior: "smooth", block: "start" });
         const titleInput = document.getElementById("complaint-title");
         if (titleInput) titleInput.focus();
@@ -197,6 +370,16 @@ document.addEventListener("DOMContentLoaded", () => {
         complaintForm.addEventListener("submit", async (event) => {
             event.preventDefault();
             const submitBtn = document.getElementById("submit-complaint-btn");
+
+            if (!latInput || !lngInput || !latInput.value || !lngInput.value) {
+                showComplaintAlert(
+                    "Please select a location on the map (or click <strong>Use My Current Location</strong>) before submitting.",
+                    "error"
+                );
+                if (mapContainer) mapContainer.scrollIntoView({ behavior: "smooth", block: "center" });
+                return;
+            }
+
             const file = imageInput && imageInput.files[0];
             const imageError = validateImageFile(file);
             if (imageError) {
@@ -228,6 +411,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 prependRecentComplaint(complaint);
                 complaintForm.reset();
                 clearSelectedImage();
+                clearSelectedLocation();
             } catch (_err) {
                 showComplaintAlert("Network error while submitting complaint. Please try again.", "error");
             } finally {

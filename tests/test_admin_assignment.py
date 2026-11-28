@@ -48,6 +48,8 @@ class AdminDashboardAndAssignmentTestCase(unittest.TestCase):
                 "title": "Water pipe burst on Elm Street",
                 "category": "Water",
                 "location": "Elm Street, Block C",
+                "latitude": "28.535516",
+                "longitude": "77.391026",
                 "description": "Continuous pipe leak flooding the sidewalk near Block C.",
                 "image": (io.BytesIO(VALID_PNG_BYTES), "leak.png"),
             },
@@ -61,6 +63,8 @@ class AdminDashboardAndAssignmentTestCase(unittest.TestCase):
                 "title": "Overflowing bins near Bus Terminal",
                 "category": "Sanitation",
                 "location": "Central Bus Terminal",
+                "latitude": "28.540000",
+                "longitude": "77.395000",
                 "description": "Garbage bins have not been collected for two days.",
             },
             content_type="multipart/form-data",
@@ -99,6 +103,8 @@ class AdminDashboardAndAssignmentTestCase(unittest.TestCase):
         detail = detail_res.get_json()["complaint"]
         self.assertEqual(detail["title"], "Water pipe burst on Elm Street")
         self.assertEqual(detail["citizen_name"], "Kiran Rao")
+        self.assertAlmostEqual(detail["latitude"], 28.535516, places=5)
+        self.assertAlmostEqual(detail["longitude"], 77.391026, places=5)
         self.assertEqual(detail["photo_url"], self.complaint1["photo_url"])
 
         img_res = self.admin_client.get(detail["photo_url"])

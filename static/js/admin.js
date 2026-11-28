@@ -107,6 +107,50 @@ document.addEventListener("DOMContentLoaded", () => {
 
     let activeComplaintId = null;
     let searchTimer = null;
+    let adminDetailMap = null;
+    let adminDetailMarker = null;
+
+    function buildOsmUrl(lat, lng) {
+        const fLat = Number(lat).toFixed(6);
+        const fLng = Number(lng).toFixed(6);
+        return `https://www.openstreetmap.org/?mlat=${fLat}&mlon=${fLng}#map=17/${fLat}/${fLng}`;
+    }
+
+    function renderAdminDetailMap(lat, lng) {
+        const mapBlock = document.getElementById("admin-modal-map-block");
+        const mapEl = document.getElementById("admin-detail-map");
+        const viewLink = document.getElementById("admin-view-on-map");
+        const coordsSpan = document.getElementById("modal-coordinates");
+
+        const hasCoords = lat !== null && lat !== undefined && lng !== null && lng !== undefined;
+        if (!hasCoords) {
+            if (coordsSpan) coordsSpan.textContent = "Not provided";
+            if (mapBlock) mapBlock.classList.add("hidden");
+            return;
+        }
+
+        const nLat = Number(lat);
+        const nLng = Number(lng);
+        if (coordsSpan) coordsSpan.textContent = `${nLat.toFixed(6)}, ${nLng.toFixed(6)}`;
+        if (viewLink) viewLink.href = buildOsmUrl(nLat, nLng);
+        if (mapBlock) mapBlock.classList.remove("hidden");
+
+        if (!mapEl || typeof L === "undefined") return;
+        if (!adminDetailMap) {
+            adminDetailMap = L.map(mapEl).setView([nLat, nLng], 15);
+            L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+                maxZoom: 19,
+                attribution: "&copy; OpenStreetMap contributors",
+            }).addTo(adminDetailMap);
+            adminDetailMarker = L.marker([nLat, nLng]).addTo(adminDetailMap);
+        } else {
+            adminDetailMap.setView([nLat, nLng], 15);
+            adminDetailMarker.setLatLng([nLat, nLng]);
+        }
+        setTimeout(() => {
+            if (adminDetailMap) adminDetailMap.invalidateSize();
+        }, 80);
+    }
 
     async function fetchAdminComplaints() {
         if (!filterContainer) return;
@@ -145,6 +189,7 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("modal-department").textContent =
             complaint.department_name || "Unassigned";
         document.getElementById("modal-description").textContent = complaint.description;
+        renderAdminDetailMap(complaint.latitude, complaint.longitude);
 
         const imgBlock = document.getElementById("modal-image-block");
         const imgEl = document.getElementById("modal-image");
@@ -194,6 +239,9 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         populateModal(data.complaint);
         modal.classList.remove("hidden");
+        if (adminDetailMap) {
+            setTimeout(() => adminDetailMap.invalidateSize(), 100);
+        }
     }
 
     function closeModal() {

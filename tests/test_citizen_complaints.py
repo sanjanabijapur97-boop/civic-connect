@@ -55,6 +55,8 @@ class CitizenComplaintTestCase(unittest.TestCase):
         self.assertIn("In Progress", html)
         self.assertIn("Resolved", html)
         self.assertIn("Create Complaint", html)
+        self.assertIn("Use My Current Location", html)
+        self.assertIn("complaint-map", html)
         self.assertIn("You have not submitted any complaints yet.", html)
 
     def test_submit_complaint_with_valid_image_saves_sqlite_and_history(self) -> None:
@@ -66,6 +68,8 @@ class CitizenComplaintTestCase(unittest.TestCase):
                 "title": "Streetlight out near Main Gate",
                 "category": "Electricity",
                 "location": "Sector 4, Main Gate Road",
+                "latitude": "28.613912",
+                "longitude": "77.209021",
                 "description": "Three consecutive streetlights have been completely off for 4 nights.",
                 "image": (io.BytesIO(VALID_PNG_BYTES), "streetlight.png"),
             },
@@ -78,6 +82,8 @@ class CitizenComplaintTestCase(unittest.TestCase):
         self.assertTrue(complaint["complaint_code"].startswith("CC-"))
         self.assertEqual(complaint["status"], "Pending Review")
         self.assertEqual(complaint["category"], "Electricity")
+        self.assertAlmostEqual(complaint["latitude"], 28.613912, places=5)
+        self.assertAlmostEqual(complaint["longitude"], 77.209021, places=5)
         self.assertIsNotNone(complaint["photo_path"])
         self.assertTrue(
             os.path.exists(os.path.join(self.upload_dir, complaint["photo_path"]))
@@ -97,17 +103,16 @@ class CitizenComplaintTestCase(unittest.TestCase):
         forbidden_img = other_client.get(complaint["photo_url"])
         self.assertEqual(forbidden_img.status_code, 403)
 
-        # Verify SQLite persistence and status history entry
+        # Verify SQLite persistence including latitude, longitude, and status history
         conn = sqlite3.connect(self.db_path)
         try:
             row = conn.execute(
-                "SELECT title, status, category FROM complaints WHERE complaint_code = ?",
+                "SELECT title, status, category, latitude, longitude FROM complaints WHERE complaint_code = ?",
                 (complaint["complaint_code"],),
             ).fetchone()
-            self.assertEqual(
-                row,
-                ("Streetlight out near Main Gate", "Pending Review", "Electricity"),
-            )
+            self.assertEqual(row[:3], ("Streetlight out near Main Gate", "Pending Review", "Electricity"))
+            self.assertAlmostEqual(row[3], 28.613912, places=5)
+            self.assertAlmostEqual(row[4], 77.209021, places=5)
 
             history_row = conn.execute(
                 "SELECT old_status, new_status FROM complaint_status_history WHERE complaint_id = ?",
@@ -117,8 +122,36 @@ class CitizenComplaintTestCase(unittest.TestCase):
         finally:
             conn.close()
 
-    def test_complaint_input_and_image_validation(self) -> None:
+    def test_complaint_input_location_and_image_validation(self) -> None:
         self._register_citizen(self.client, "Test Citizen", "valid@example.com")
+
+        # Missing map coordinates
+        missing_coords = self.client.post(
+            "/api/citizen/complaints",
+            data={
+                "title": "Blocked drain",
+                "category": "Sanitation",
+                "location": "Ward 2",
+                "description": "Water is overflowing onto the road since morning.",
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(missing_coords.status_code, 400)
+
+        # Out-of-range coordinates
+        bad_coords = self.client.post(
+            "/api/citizen/complaints",
+            data={
+                "title": "Blocked drain",
+                "category": "Sanitation",
+                "location": "Ward 2",
+                "latitude": "120.5",
+                "longitude": "77.2",
+                "description": "Water is overflowing onto the road since morning.",
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(bad_coords.status_code, 400)
 
         # Invalid category
         bad_cat = self.client.post(
@@ -127,6 +160,8 @@ class CitizenComplaintTestCase(unittest.TestCase):
                 "title": "Blocked drain",
                 "category": "InvalidCategory",
                 "location": "Ward 2",
+                "latitude": "28.61",
+                "longitude": "77.20",
                 "description": "Water is overflowing onto the road since morning.",
             },
             content_type="multipart/form-data",
@@ -140,6 +175,8 @@ class CitizenComplaintTestCase(unittest.TestCase):
                 "title": "Pothole",
                 "category": "Other",
                 "location": "Ward 2",
+                "latitude": "28.61",
+                "longitude": "77.20",
                 "description": "Too small",
             },
             content_type="multipart/form-data",
@@ -153,6 +190,8 @@ class CitizenComplaintTestCase(unittest.TestCase):
                 "title": "Garbage overflow",
                 "category": "Sanitation",
                 "location": "Market Lane",
+                "latitude": "28.61",
+                "longitude": "77.20",
                 "description": "Bins have not been cleared for three days in Market Lane.",
                 "image": (io.BytesIO(b"not an image"), "notes.txt"),
             },
@@ -167,6 +206,8 @@ class CitizenComplaintTestCase(unittest.TestCase):
                 "title": "Garbage overflow",
                 "category": "Sanitation",
                 "location": "Market Lane",
+                "latitude": "28.61",
+                "longitude": "77.20",
                 "description": "Bins have not been cleared for three days in Market Lane.",
                 "image": (io.BytesIO(b"MZ_FAKE_EXECUTABLE_CONTENT"), "fake.png"),
             },
@@ -174,7 +215,7 @@ class CitizenComplaintTestCase(unittest.TestCase):
         )
         self.assertEqual(fake_png.status_code, 400)
 
-    def test_my_complaints_shows_only_own_complaints_and_filters(self) -> None:
+    def test_my_complaints_shows_only_own_complaints_coordinates_and_filters(self) -> None:
         self._register_citizen(self.client, "Citizen One", "c1@example.com")
         self.client.post(
             "/api/citizen/complaints",
@@ -182,6 +223,8 @@ class CitizenComplaintTestCase(unittest.TestCase):
                 "title": "Leaking water main",
                 "category": "Water",
                 "location": "Oak Street",
+                "latitude": "12.971599",
+                "longitude": "77.594563",
                 "description": "Clean drinking water is leaking continuously near Oak Street.",
             },
             content_type="multipart/form-data",
@@ -192,6 +235,8 @@ class CitizenComplaintTestCase(unittest.TestCase):
                 "title": "Bus shelter roof broken",
                 "category": "Public Transport",
                 "location": "Central Avenue",
+                "latitude": "12.975000",
+                "longitude": "77.600000",
                 "description": "The roof panel at Central Avenue bus stop is hanging loose.",
             },
             content_type="multipart/form-data",
@@ -206,6 +251,8 @@ class CitizenComplaintTestCase(unittest.TestCase):
                 "title": "Citizen Two Issue",
                 "category": "Sanitation",
                 "location": "North Park",
+                "latitude": "13.000000",
+                "longitude": "77.610000",
                 "description": "Park trash bins are overflowing onto the footpath.",
             },
             content_type="multipart/form-data",
@@ -228,8 +275,63 @@ class CitizenComplaintTestCase(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         html = page.get_data(as_text=True)
         self.assertIn("Leaking water main", html)
+        self.assertIn("12.97160", html)
+        self.assertIn("View on Map", html)
+        self.assertIn("https://www.openstreetmap.org/?mlat=12.971599&mlon=77.594563#map=17/12.971599/77.594563", html)
         self.assertIn("Bus shelter roof broken", html)
         self.assertNotIn("Citizen Two Issue", html)
+
+    def test_ensure_location_columns_adds_missing_lat_lng_safely(self) -> None:
+        from db import init_db
+
+        legacy_db = os.path.join(self.temp_dir.name, "legacy.db")
+        conn = sqlite3.connect(legacy_db)
+        conn.executescript(
+            """
+            CREATE TABLE departments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                description TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_uid TEXT NOT NULL UNIQUE,
+                full_name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL,
+                department_id INTEGER,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE TABLE complaints (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                complaint_code TEXT NOT NULL UNIQUE,
+                citizen_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                category TEXT NOT NULL,
+                description TEXT NOT NULL,
+                photo_path TEXT,
+                location_text TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'Pending Review',
+                department_id INTEGER,
+                resolution_note TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            """
+        )
+        conn.commit()
+        conn.close()
+
+        init_db(legacy_db)
+        conn = sqlite3.connect(legacy_db)
+        try:
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(complaints)").fetchall()}
+            self.assertIn("latitude", cols)
+            self.assertIn("longitude", cols)
+        finally:
+            conn.close()
 
     def test_non_citizen_cannot_access_citizen_complaint_api(self) -> None:
         # Unauthenticated

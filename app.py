@@ -378,6 +378,8 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
         description = (data.get("description") or "").strip()
         category = (data.get("category") or "").strip()
         location_text = (data.get("location") or data.get("location_text") or "").strip()
+        raw_lat = data.get("latitude")
+        raw_lng = data.get("longitude")
 
         if len(title) < 3 or len(title) > 150:
             return jsonify({"error": "Complaint title must be between 3 and 150 characters."}), 400
@@ -387,6 +389,23 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             return jsonify({"error": "Please select a valid complaint category."}), 400
         if len(location_text) < 3 or len(location_text) > 200:
             return jsonify({"error": "Location must be between 3 and 200 characters."}), 400
+
+        try:
+            if raw_lat in (None, "") or raw_lng in (None, ""):
+                raise ValueError("Missing coordinates")
+            latitude = round(float(raw_lat), 6)
+            longitude = round(float(raw_lng), 6)
+            if not (-90.0 <= latitude <= 90.0 and -180.0 <= longitude <= 180.0):
+                raise ValueError("Coordinates out of range")
+        except (TypeError, ValueError):
+            return (
+                jsonify(
+                    {
+                        "error": "Please select a location on the map before submitting your complaint."
+                    }
+                ),
+                400,
+            )
 
         conn = get_db()
         complaint_code = generate_unique_complaint_code(conn)
@@ -407,8 +426,8 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             """
             INSERT INTO complaints (
                 complaint_code, citizen_id, title, category, description,
-                photo_path, location_text, status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending Review')
+                photo_path, location_text, latitude, longitude, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Review')
             """,
             (
                 complaint_code,
@@ -418,6 +437,8 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
                 description,
                 photo_filename,
                 location_text,
+                latitude,
+                longitude,
             ),
         )
         complaint_id = cursor.lastrowid

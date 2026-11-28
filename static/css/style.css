@@ -742,3 +742,57 @@ body {
 .btn-success:hover {
     background: #047857;
 }
+
+/* Interactive Leaflet Location Maps */
+.map-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.6rem;
+}
+
+.map-helper-text {
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+
+.complaint-map {
+    width: 100%;
+    height: 300px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: #e2e8f0;
+    z-index: 1;
+}
+
+.detail-map {
+    width: 100%;
+    height: 220px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: #e2e8f0;
+    margin-top: 0.5rem;
+    z-index: 1;
+}
+
+.coords-bar,
+.coords-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-top: 0.55rem;
+    padding: 0.5rem 0.75rem;
+    background: var(--bg);
+    border-radius: 8px;
+    font-size: 0.85rem;
+}
+
+.coords-text,
+.coords-inline {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.82rem;
+    color: var(--text);
+}

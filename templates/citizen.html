@@ -2,6 +2,14 @@
 
 {% block title %}Citizen Dashboard - Civic Connect{% endblock %}
 
+{% block head %}
+<link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+>
+{% endblock %}
+
 {% block content %}
 <section class="dashboard-header card">
     <div class="profile-banner">
@@ -47,7 +55,7 @@
     <div class="section-head">
         <div>
             <h2>Submit a Civic Complaint</h2>
-            <p class="subtitle">Provide clear details and optional photo evidence so the right department can respond.</p>
+            <p class="subtitle">Provide clear details, pin the exact location on the map, and attach optional photo evidence.</p>
         </div>
         <button id="close-complaint-form-btn" type="button" class="btn btn-outline btn-sm">Close</button>
     </div>
@@ -81,7 +89,7 @@
         </div>
 
         <div class="form-group">
-            <label for="complaint-location">Location *</label>
+            <label for="complaint-location">Location / Landmark *</label>
             <input
                 type="text"
                 id="complaint-location"
@@ -91,6 +99,37 @@
                 maxlength="200"
                 placeholder="e.g. MG Road, Opposite Central Bus Stand, Ward 12"
             >
+        </div>
+
+        <div class="form-group">
+            <label>Pin Complaint Location on Map *</label>
+            <div class="map-toolbar">
+                <button id="use-current-location-btn" type="button" class="btn btn-secondary btn-sm">
+                    Use My Current Location
+                </button>
+                <span id="location-status-msg" class="map-helper-text">
+                    Click anywhere on the map or drag the marker to adjust the location.
+                </span>
+            </div>
+
+            <div id="complaint-map" class="complaint-map" aria-label="Interactive complaint location map"></div>
+
+            <div class="coords-bar">
+                <span id="selected-coords-display" class="coords-text">
+                    Selected coordinates: Not selected yet
+                </span>
+                <a
+                    id="form-view-on-map"
+                    href="#"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-outline btn-sm hidden"
+                >
+                    View on Map
+                </a>
+            </div>
+            <input type="hidden" id="complaint-latitude" name="latitude" value="">
+            <input type="hidden" id="complaint-longitude" name="longitude" value="">
         </div>
 
         <div class="form-group">
@@ -146,7 +185,19 @@
                             <span class="status-badge status-{{ item.status | lower | replace(' ', '-') }}">{{ item.status }}</span>
                         </div>
                         <h3>{{ item.title }}</h3>
-                        <p class="complaint-location">{{ item.location_text }}</p>
+                        <p class="complaint-location">
+                            {{ item.location_text }}
+                            {% if item.latitude is not none and item.longitude is not none %}
+                                &middot;
+                                <span class="coords-inline">{{ "%.5f, %.5f" | format(item.latitude, item.longitude) }}</span>
+                                &middot;
+                                <a
+                                    href="https://www.openstreetmap.org/?mlat={{ item.latitude }}&mlon={{ item.longitude }}#map=17/{{ item.latitude }}/{{ item.longitude }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >View on Map</a>
+                            {% endif %}
+                        </p>
                     </div>
                     <div class="complaint-row-date">{{ item.created_at[:16] }}</div>
                 </article>
@@ -162,5 +213,9 @@
 {% endblock %}
 
 {% block scripts %}
+<script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+></script>
 <script src="{{ url_for('static', filename='js/citizen.js') }}"></script>
 {% endblock %}
