@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+
+{% block title %}Civic Connect - Connecting Citizens. Improving Communities.{% endblock %}
+{% block body_class %}welcome-page{% endblock %}
+{% block navbar %}{% endblock %}
+{% block main_class %}welcome-stage{% endblock %}
+
+{% block content %}
+<div class="ambient-canvas" aria-hidden="true">
+    <span class="bubble bubble-1"></span>
+    <span class="bubble bubble-2"></span>
+    <span class="bubble bubble-3"></span>
+    <span class="bubble bubble-4"></span>
+    <span class="bubble bubble-5"></span>
+    <span class="bubble bubble-6"></span>
+    <svg class="network-lines" viewBox="0 0 1200 700" preserveAspectRatio="none">
+        <g stroke="rgba(30, 91, 85, 0.12)" stroke-width="1.5" fill="none">
+            <path d="M120 180 L380 110 L690 210 L980 130"/>
+            <path d="M180 520 L460 410 L760 510 L1060 390"/>
+            <path d="M380 110 L460 410 M690 210 L760 510"/>
+        </g>
+        <g fill="rgba(30, 91, 85, 0.18)">
+            <circle cx="120" cy="180" r="5"/>
+            <circle cx="380" cy="110" r="6"/>
+            <circle cx="690" cy="210" r="5"/>
+            <circle cx="980" cy="130" r="6"/>
+            <circle cx="180" cy="520" r="5"/>
+            <circle cx="460" cy="410" r="6"/>
+            <circle cx="760" cy="510" r="5"/>
+            <circle cx="1060" cy="390" r="6"/>
+        </g>
+    </svg>
+</div>
+
+<section class="welcome-card">
+    <div class="welcome-logo" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="60" height="60" fill="none">
+            <circle cx="32" cy="13" r="6.5" fill="#1E5B55"/>
+            <circle cx="14" cy="46" r="6.5" fill="#1E5B55"/>
+            <circle cx="50" cy="46" r="6.5" fill="#FFB9A7" stroke="#1E5B55" stroke-width="2.2"/>
+            <circle cx="32" cy="32" r="5" fill="#DDF5E9" stroke="#1E5B55" stroke-width="2.2"/>
+            <path d="M32 19.5V27M27.8 35.2L18.5 42.2M36.2 35.2L45.5 42.2" stroke="#1E5B55" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+    </div>
+
+    <span class="welcome-eyebrow">Intelligent Civic Complaint Management Platform</span>
+    <h1 class="welcome-title">Civic Connect</h1>
+    <p class="welcome-tagline">Connecting Citizens. Improving Communities.</p>
+    <p class="welcome-intro">
+        Report neighborhood infrastructure issues with exact map locations and photos,
+        route them to the right municipal department, and follow transparent real-time
+        updates from submission to resolution.
+    </p>
+
+    <div class="welcome-actions">
+        <a id="get-started-btn" href="{{ url_for('portals_page') }}" class="btn btn-primary btn-lg portal-transition-link">
+            <span>Get Started</span>
+            <span class="btn-arrow" aria-hidden="true">&rarr;</span>
+        </a>
+        {% if dashboard_url %}
+            <a href="{{ dashboard_url }}" class="btn btn-outline btn-lg">
+                Continue to {{ current_user.role | title }} Dashboard
+            </a>
+        {% endif %}
+    </div>
+
+    <div class="welcome-pillars" aria-label="Platform highlights">
+        <span>Pinpointed Map Reporting</span>
+        <span>&middot;</span>
+        <span>Department Routing</span>
+        <span>&middot;</span>
+        <span>Live Status History</span>
+    </div>
+</section>
+{% endblock %}

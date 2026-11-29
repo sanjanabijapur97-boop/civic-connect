@@ -7,10 +7,21 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     {% block head %}{% endblock %}
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
+    {% block navbar %}
     <header class="navbar">
         <div class="container nav-inner">
-            <a class="brand" href="{{ url_for('index') }}">Civic Connect</a>
+            <a class="brand" href="{{ url_for('index') }}">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
+                        <circle cx="14" cy="6" r="3" fill="currentColor"/>
+                        <circle cx="6" cy="20" r="3" fill="currentColor"/>
+                        <circle cx="22" cy="20" r="3" fill="currentColor"/>
+                        <path d="M14 9v4m0 0l-6 5.5M14 13l6 5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                    </svg>
+                </span>
+                <span>Civic Connect</span>
+            </a>
             <nav class="nav-links" aria-label="{% if current_user %}{{ current_user.role | title }} navigation{% else %}Main navigation{% endif %}">
                 {% if current_user %}
                     {% if current_user.role == 'citizen' %}
@@ -24,18 +35,20 @@
                     <span class="user-pill">
                         {{ current_user.full_name }} ({{ current_user.role | upper }} &middot; {{ current_user.user_uid }})
                     </span>
-                    <button id="logout-btn" class="btn btn-outline" type="button" data-logout-url="{{ url_for('api_logout') }}">Logout</button>
+                    <button id="logout-btn" class="btn btn-outline btn-sm" type="button" data-logout-url="{{ url_for('api_logout') }}">Logout</button>
                 {% else %}
-                    <a href="{{ url_for('citizen_login_page') }}">Citizen Login</a>
-                    <a href="{{ url_for('citizen_register_page') }}">Register</a>
-                    <a href="{{ url_for('admin_login_page') }}">Administrator Login</a>
-                    <a href="{{ url_for('staff_login_page') }}">Department Staff Login</a>
+                    <a href="{{ url_for('index') }}" class="{% if request.endpoint == 'index' %}nav-active{% endif %}">Welcome</a>
+                    <a href="{{ url_for('portals_page') }}" class="{% if request.endpoint == 'portals_page' %}nav-active{% endif %}">Portals</a>
+                    <a href="{{ url_for('citizen_login_page') }}" class="{% if request.endpoint == 'citizen_login_page' %}nav-active{% endif %}">Citizen</a>
+                    <a href="{{ url_for('admin_login_page') }}" class="{% if request.endpoint == 'admin_login_page' %}nav-active{% endif %}">Admin</a>
+                    <a href="{{ url_for('staff_login_page') }}" class="{% if request.endpoint == 'staff_login_page' %}nav-active{% endif %}">Staff</a>
                 {% endif %}
             </nav>
         </div>
     </header>
+    {% endblock %}
 
-    <main class="container main-content">
+    <main class="{% block main_class %}container main-content page-enter{% endblock %}">
         {% block content %}{% endblock %}
     </main>
 

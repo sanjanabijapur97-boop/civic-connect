@@ -70,45 +70,155 @@
     </p>
 </section>
 
-<section class="card" aria-labelledby="create-staff-title">
+<section class="card" aria-labelledby="manage-users-title">
     <div class="section-head">
         <div>
-            <h2 id="create-staff-title">Create Department Staff Account</h2>
-            <p class="subtitle">Create a staff login and link it to the department whose complaints they will handle.</p>
+            <h2 id="manage-users-title">Manage Pending Requests &amp; Authorized Team</h2>
+            <p class="subtitle">Approve or decline pending staff/administrator registrations, and view active accounts.</p>
         </div>
     </div>
-    <div id="staff-account-alert" class="alert hidden" role="alert"></div>
-    <form id="staff-create-form" data-endpoint="{{ url_for('api_admin_create_staff') }}">
-        <div class="form-row">
-            <div class="form-group">
-                <label for="staff-account-name">Staff member name *</label>
-                <input id="staff-account-name" name="full_name" type="text" required minlength="2" maxlength="100" autocomplete="name">
-            </div>
-            <div class="form-group">
-                <label for="staff-account-email">Work email *</label>
-                <input id="staff-account-email" name="email" type="email" required maxlength="254" autocomplete="email">
+    <div id="user-approval-alert" class="alert hidden" role="alert"></div>
+
+    <div class="team-management-grid">
+        <div>
+            <h3 class="subsection-title">Pending Approval Requests</h3>
+            <div class="table-responsive">
+                <table class="complaints-table">
+                    <thead>
+                        <tr>
+                            <th>Name &amp; Email</th>
+                            <th>Role</th>
+                            <th>Department</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pending-users-tbody">
+                        {% if user_directory.pending_requests %}
+                            {% for req_user in user_directory.pending_requests %}
+                                <tr data-user-id="{{ req_user.id }}">
+                                    <td>
+                                        <div class="table-title">{{ req_user.full_name }}</div>
+                                        <div class="table-sub">{{ req_user.email }} &middot; {{ req_user.user_uid }}</div>
+                                    </td>
+                                    <td><span class="role-tag role-{{ req_user.role }}">{{ req_user.role | upper }}</span></td>
+                                    <td>{{ req_user.department_name or "All / Admin" }}</td>
+                                    <td>
+                                        <div class="table-actions">
+                                            <button type="button" class="btn btn-success btn-sm approve-user-btn" data-user-id="{{ req_user.id }}">Approve</button>
+                                            <button type="button" class="btn btn-outline btn-sm reject-user-btn" data-user-id="{{ req_user.id }}">Reject</button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="4" class="empty-cell">No pending administrator or staff requests.</td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
             </div>
         </div>
-        <div class="form-row">
-            <div class="form-group">
-                <label for="staff-account-department">Department *</label>
-                <select id="staff-account-department" name="department_id" required>
-                    <option value="">Select department</option>
-                    {% for dept in departments %}
-                        <option value="{{ dept.id }}">{{ dept.name }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="form-group">
-                <label for="staff-account-password">Staff password *</label>
-                <input id="staff-account-password" name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password">
+
+        <div>
+            <h3 class="subsection-title">Authorized Staff &amp; Administrators</h3>
+            <div class="table-responsive">
+                <table class="complaints-table">
+                    <thead>
+                        <tr>
+                            <th>Name &amp; Email</th>
+                            <th>Role</th>
+                            <th>Department</th>
+                        </tr>
+                    </thead>
+                    <tbody id="authorized-users-tbody">
+                        {% for member in user_directory.authorized_accounts %}
+                            <tr>
+                                <td>
+                                    <div class="table-title">{{ member.full_name }}</div>
+                                    <div class="table-sub">{{ member.email }} &middot; {{ member.user_uid }}</div>
+                                </td>
+                                <td><span class="role-tag role-{{ member.role }}">{{ member.role | upper }}</span></td>
+                                <td>{{ member.department_name or "Platform-Wide" }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
             </div>
         </div>
-        <div class="form-actions">
-            <button id="staff-create-submit" type="submit" class="btn btn-primary">Create Staff Account</button>
-        </div>
-    </form>
+    </div>
 </section>
+
+<div class="dual-form-grid">
+    <section class="card" aria-labelledby="create-staff-title">
+        <div class="section-head">
+            <div>
+                <h2 id="create-staff-title">Create Department Staff Account</h2>
+                <p class="subtitle">Directly create an approved staff login linked to a department.</p>
+            </div>
+        </div>
+        <div id="staff-account-alert" class="alert hidden" role="alert"></div>
+        <form id="staff-create-form" data-endpoint="{{ url_for('api_admin_create_staff') }}">
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="staff-account-name">Staff member name *</label>
+                    <input id="staff-account-name" name="full_name" type="text" required minlength="2" maxlength="100" autocomplete="name">
+                </div>
+                <div class="form-group">
+                    <label for="staff-account-email">Work email *</label>
+                    <input id="staff-account-email" name="email" type="email" required maxlength="254" autocomplete="email">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="staff-account-department">Department *</label>
+                    <select id="staff-account-department" name="department_id" required>
+                        <option value="">Select department</option>
+                        {% for dept in departments %}
+                            <option value="{{ dept.id }}">{{ dept.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="staff-account-password">Staff password *</label>
+                    <input id="staff-account-password" name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password">
+                </div>
+            </div>
+            <div class="form-actions">
+                <button id="staff-create-submit" type="submit" class="btn btn-primary">Create Staff Account</button>
+            </div>
+        </form>
+    </section>
+
+    <section class="card" aria-labelledby="create-admin-title">
+        <div class="section-head">
+            <div>
+                <h2 id="create-admin-title">Create Additional Administrator</h2>
+                <p class="subtitle">Authorize another administrator account directly from your active session.</p>
+            </div>
+        </div>
+        <div id="admin-account-alert" class="alert hidden" role="alert"></div>
+        <form id="admin-create-form" data-endpoint="{{ url_for('api_admin_create_admin') }}">
+            <div class="form-group">
+                <label for="admin-account-name">Administrator name *</label>
+                <input id="admin-account-name" name="full_name" type="text" required minlength="2" maxlength="100" autocomplete="name">
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="admin-account-email">Work email *</label>
+                    <input id="admin-account-email" name="email" type="email" required maxlength="254" autocomplete="email">
+                </div>
+                <div class="form-group">
+                    <label for="admin-account-password">Administrator password *</label>
+                    <input id="admin-account-password" name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password">
+                </div>
+            </div>
+            <div class="form-actions">
+                <button id="admin-create-submit" type="submit" class="btn btn-primary">Create Administrator</button>
+            </div>
+        </form>
+    </section>
+</div>
 
 <section class="card filter-bar">
     <div class="admin-filter-controls" data-api-url="{{ url_for('api_admin_list_complaints') }}">

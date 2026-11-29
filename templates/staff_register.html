@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% block title %}Department Staff Registration - Civic Connect{% endblock %}
+
+{% block content %}
+<section class="auth-card card auth-animate">
+    <span class="role-tag role-staff">DEPARTMENT STAFF REGISTRATION</span>
+    <h1>Register as Department Staff</h1>
+    <p class="subtitle">Select your department and submit your details. Once authorized by an administrator, you can sign in using your email and password.</p>
+
+    <div id="auth-message" class="alert hidden" role="alert"></div>
+
+    <form id="staff-register-form" data-endpoint="{{ url_for('api_register_staff_request') }}">
+        <div class="form-group">
+            <label for="full_name">Full Name</label>
+            <input type="text" id="full_name" name="full_name" required minlength="2" maxlength="100" autocomplete="name" placeholder="e.g. Rohan Kulkarni">
+        </div>
+
+        <div class="form-group">
+            <label for="email">Work Email Address</label>
+            <input type="email" id="email" name="email" required maxlength="254" placeholder="staff.name@example.gov" autocomplete="email">
+        </div>
+
+        <div class="form-group">
+            <label for="department_id">Department</label>
+            <select id="department_id" name="department_id" required>
+                <option value="">Select your department</option>
+                {% for dept in departments %}
+                    <option value="{{ dept.id }}">{{ dept.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="password">Password (min 8 characters)</label>
+            <input type="password" id="password" name="password" required minlength="8" maxlength="128" placeholder="Choose a strong password" autocomplete="new-password">
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-full" data-loading-text="Submitting registration...">Submit Staff Registration</button>
+    </form>
+
+    <div class="auth-links-stack">
+        <p class="auth-footer">
+            Already approved? <a href="{{ url_for('staff_login_page') }}">Department Staff Login</a>
+        </p>
+        <p class="auth-footer">
+            <a href="{{ url_for('portals_page') }}">&larr; Choose a different portal</a>
+        </p>
+    </div>
+</section>
+{% endblock %}

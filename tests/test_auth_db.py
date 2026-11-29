@@ -340,10 +340,17 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
 
     def test_all_role_logins_redirect_correctly_and_reject_wrong_credentials(self) -> None:
         anonymous = self.app.test_client()
-        landing_html = anonymous.get("/").get_data(as_text=True)
-        self.assertIn("Citizen Login", landing_html)
-        self.assertIn("Administrator Login", landing_html)
-        self.assertIn("Staff Login", landing_html)
+        welcome_html = anonymous.get("/").get_data(as_text=True)
+        self.assertIn("Civic Connect", welcome_html)
+        self.assertIn("Connecting Citizens. Improving Communities.", welcome_html)
+        self.assertIn("Get Started", welcome_html)
+        self.assertIn("/portals", welcome_html)
+
+        portals_html = anonymous.get("/portals").get_data(as_text=True)
+        self.assertIn("Citizen Portal", portals_html)
+        self.assertIn("Administrator Portal", portals_html)
+        self.assertIn("Department Staff Portal", portals_html)
+
         for path, endpoint in (
             ("/login", "/api/auth/login"),
             ("/admin/login", "/api/auth/admin/login"),
@@ -376,7 +383,7 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
         admin_portal = citizen.get("/admin/login")
         self.assertEqual(admin_portal.status_code, 200)
         self.assertIn("Administrator Login", admin_portal.get_data(as_text=True))
-        self.assertIn("Sign out before switching accounts", admin_portal.get_data(as_text=True))
+        self.assertIn("Sign out", admin_portal.get_data(as_text=True))
         self.assertEqual(
             citizen.post(
                 "/api/auth/admin/login",
@@ -384,6 +391,21 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
             ).status_code,
             403,
         )
+
+        # Failed form-post admin/staff login must redirect back to its own login page, never /citizen
+        bad_admin_form = anonymous.post(
+            "/api/auth/admin/login",
+            data={"email": "admin@civicconnect.local", "password": "wrong-password"},
+        )
+        self.assertEqual(bad_admin_form.status_code, 302)
+        self.assertIn("/admin/login", bad_admin_form.location)
+
+        bad_staff_form = anonymous.post(
+            "/api/auth/staff/login",
+            data={"email": "staff.water@civicconnect.local", "password": "wrong-password"},
+        )
+        self.assertEqual(bad_staff_form.status_code, 302)
+        self.assertIn("/staff/login", bad_staff_form.location)
 
         admin = self.app.test_client()
         admin_login = admin.post(
@@ -498,6 +520,131 @@ class DatabaseAndAuthTestCase(unittest.TestCase):
             json={"full_name": "Blocked Citizen", "email": "blocked@example.org", "password": "CitizenPass123"},
         )
         self.assertEqual(citizen.post("/api/admin/staff", json=payload).status_code, 403)
+
+    def test_one_email_one_role_and_pending_admin_staff_approval_flow(self) -> None:
+        # 1. Registration pages render cleanly
+        anon = self.app.test_client()
+        self.assertEqual(anon.get("/admin/register").status_code, 200)
+        staff_reg_page = anon.get("/staff/register")
+        self.assertEqual(staff_reg_page.status_code, 200)
+        self.assertIn("Water", staff_reg_page.get_data(as_text=True))
+
+        # 2. One-email, one-account, one-role policy across all portals
+        c_res = anon.post(
+            "/api/auth/register",
+            json={"full_name": "Unique Email Citizen", "email": "unique@example.org", "password": "CitizenPass123"},
+        )
+        self.assertEqual(c_res.status_code, 201)
+        anon.post("/api/auth/logout")
+
+        departments = anon.get("/api/departments").get_json()["departments"]
+        water_id = next(d["id"] for d in departments if d["name"] == "Water")
+
+        self.assertEqual(
+            anon.post(
+                "/api/auth/admin/register",
+                json={"full_name": "Dup Admin", "email": " UNIQUE@example.org ", "password": "AdminPass123"},
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            anon.post(
+                "/api/auth/staff/register",
+                json={
+                    "full_name": "Dup Staff",
+                    "email": "unique@example.org",
+                    "password": "StaffPass123",
+                    "department_id": water_id,
+                },
+            ).status_code,
+            409,
+        )
+
+        # 3. Pending Admin registration cannot sign in until approved
+        pending_admin = anon.post(
+            "/api/auth/admin/register",
+            json={"full_name": "Pending Admin", "email": "pending.admin@example.org", "password": "PendingAdmin123"},
+        )
+        self.assertEqual(pending_admin.status_code, 202)
+        self.assertTrue(pending_admin.get_json()["pending"])
+        self.assertEqual(anon.get("/api/auth/me").status_code, 401)
+        self.assertEqual(
+            anon.post(
+                "/api/auth/admin/login",
+                json={"email": "pending.admin@example.org", "password": "PendingAdmin123"},
+            ).status_code,
+            403,
+        )
+
+        # 4. Pending Staff registration cannot sign in until approved
+        pending_staff = anon.post(
+            "/api/auth/staff/register",
+            json={
+                "full_name": "Pending Water Staff",
+                "email": "pending.staff@example.org",
+                "password": "PendingStaff123",
+                "department_id": water_id,
+            },
+        )
+        self.assertEqual(pending_staff.status_code, 202)
+        self.assertTrue(pending_staff.get_json()["pending"])
+        self.assertEqual(
+            anon.post(
+                "/api/auth/staff/login",
+                json={"email": "pending.staff@example.org", "password": "PendingStaff123"},
+            ).status_code,
+            403,
+        )
+
+        # 5. Existing approved Admin approves both accounts from Admin Dashboard
+        admin_client = self.app.test_client()
+        self.assertEqual(
+            admin_client.post(
+                "/api/auth/admin/login",
+                json={"email": "admin@civicconnect.local", "password": "TestAdminPass123"},
+            ).status_code,
+            200,
+        )
+        pending_admin_id = pending_admin.get_json()["user"]["id"]
+        pending_staff_id = pending_staff.get_json()["user"]["id"]
+
+        self.assertEqual(
+            admin_client.post(f"/api/admin/users/{pending_admin_id}/approve").status_code,
+            200,
+        )
+        self.assertEqual(
+            admin_client.post(f"/api/admin/users/{pending_staff_id}/approve").status_code,
+            200,
+        )
+
+        # Also test direct admin creation via /api/admin/admins
+        direct_admin = admin_client.post(
+            "/api/admin/admins",
+            json={"full_name": "Co Admin", "email": "co.admin@example.org", "password": "CoAdminPass123"},
+        )
+        self.assertEqual(direct_admin.status_code, 201)
+
+        # 6. Approved Admin & Staff can now log in and reach only their own dashboards
+        new_admin_client = self.app.test_client()
+        self.assertEqual(
+            new_admin_client.post(
+                "/api/auth/admin/login",
+                json={"email": "pending.admin@example.org", "password": "PendingAdmin123"},
+            ).status_code,
+            200,
+        )
+        self.assertEqual(new_admin_client.get("/admin").status_code, 200)
+
+        new_staff_client = self.app.test_client()
+        staff_login = new_staff_client.post(
+            "/api/auth/staff/login",
+            json={"email": "pending.staff@example.org", "password": "PendingStaff123"},
+        )
+        self.assertEqual(staff_login.status_code, 200)
+        self.assertEqual(staff_login.get_json()["redirect_url"], "/staff")
+        self.assertEqual(new_staff_client.get("/staff").status_code, 200)
+        self.assertEqual(new_staff_client.get("/admin").status_code, 302)
+        self.assertEqual(new_staff_client.get("/admin").location, "/staff")
 
 
 if __name__ == "__main__":

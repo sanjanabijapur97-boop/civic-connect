@@ -3,24 +3,25 @@
 {% block title %}{{ portal_title }} - Civic Connect{% endblock %}
 
 {% block content %}
-<section class="auth-card card">
+<section class="auth-card card auth-animate">
     <span class="role-tag role-{{ portal_role }}">{{ portal_role | upper }} PORTAL</span>
     <h1>{{ portal_title }}</h1>
     <p class="subtitle">{{ portal_subtitle }}</p>
-    {% if portal_role in ['admin', 'staff'] %}
-        <p class="login-help">Use an email provisioned for this role. Accounts are managed by the Civic Connect administrator.</p>
+    {% if portal_role == 'admin' %}
+        <p class="login-help">Only approved Administrator accounts can access the Admin Dashboard. New requests remain pending until authorized.</p>
+    {% elif portal_role == 'staff' %}
+        <p class="login-help">Sign in using your administrator-approved Department Staff email and password.</p>
     {% endif %}
 
     {% if active_role %}
-        <div class="alert error" role="status">
-            You are currently signed in as {{ active_role | title }}. Sign out before switching accounts.
-            <a href="{{ url_for('logout_page') }}">Sign out</a>
+        <div class="alert pending" role="status">
+            You are currently signed in as <strong>{{ active_role | title }}</strong>. Signing in here will switch to your {{ portal_role | title }} session, or you can <a href="{{ url_for('logout_page') }}">Sign out</a> first.
         </div>
     {% endif %}
 
     <div id="auth-message" class="alert hidden" role="alert"></div>
     {% if login_error %}
-        <div class="alert error" role="alert">Incorrect email or password. Check that you are using the right role portal.</div>
+        <div class="alert error" role="alert">{{ login_error }}</div>
     {% endif %}
 
     <form id="login-form" action="{{ login_endpoint }}" method="post" data-endpoint="{{ login_endpoint }}">
@@ -34,17 +35,22 @@
             <input type="password" id="password" name="password" required maxlength="1024" placeholder="Enter your password" autocomplete="current-password">
         </div>
 
-        <button type="submit" class="btn btn-primary btn-full">Sign In</button>
+        <button type="submit" class="btn btn-primary btn-full" data-loading-text="Signing in...">Sign In</button>
     </form>
 
-    {% if portal_role == 'citizen' %}
+    <div class="auth-links-stack">
         <p class="auth-footer">
-            New citizen? <a href="{{ url_for('citizen_register_page') }}">Create a Citizen account</a>
+            {% if portal_role == 'citizen' %}
+                New citizen? <a href="{{ register_url }}">{{ register_label }}</a>
+            {% elif portal_role == 'admin' %}
+                Need administrator access? <a href="{{ register_url }}">{{ register_label }}</a>
+            {% else %}
+                New department staff member? <a href="{{ register_url }}">{{ register_label }}</a>
+            {% endif %}
         </p>
-    {% else %}
         <p class="auth-footer">
-            Need a citizen account instead? <a href="{{ url_for('citizen_login_page') }}">Go to Citizen Login</a>
+            <a href="{{ url_for('portals_page') }}">&larr; Choose a different portal</a>
         </p>
-    {% endif %}
+    </div>
 </section>
 {% endblock %}

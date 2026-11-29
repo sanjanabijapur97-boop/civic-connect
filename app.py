@@ -23,7 +23,9 @@ from db import (
     ALLOWED_CATEGORIES,
     assign_complaint_to_department,
     close_db,
+    create_approved_admin,
     create_department_staff,
+    create_pending_role_account,
     generate_unique_complaint_code,
     generate_unique_user_id,
     get_admin_complaint_summary,
@@ -39,10 +41,12 @@ from db import (
     get_user_by_email,
     get_user_by_id,
     init_db,
+    list_admin_users,
     resolve_complaint,
     serialize_complaint,
     serialize_user,
     start_complaint_work,
+    update_user_approval,
 )
 
 ROLE_LOGIN_ENDPOINT = {
@@ -55,6 +59,12 @@ ROLE_DASHBOARD_ENDPOINT = {
     "citizen": "citizen_dashboard",
     "admin": "admin_dashboard",
     "staff": "staff_dashboard",
+}
+
+ROLE_DISPLAY_NAME = {
+    "citizen": "Citizen",
+    "admin": "Administrator",
+    "staff": "Department Staff",
 }
 
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
@@ -145,7 +155,7 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             return
 
         user = get_user_by_id(get_db(), user_id)
-        if user is None:
+        if user is None or user["approval_status"] != "approved":
             session.clear()
             g.user = None
         else:
@@ -197,7 +207,7 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
         def login_error(message: str, status: int):
             if request.is_json:
                 return jsonify({"error": message}), status
-            return redirect(url_for(ROLE_LOGIN_ENDPOINT[expected_role], error="invalid"))
+            return redirect(url_for(ROLE_LOGIN_ENDPOINT[expected_role], error=message))
 
         if not email or not password or len(email) > 254 or len(password) > 1024:
             return login_error("Email and password are required.", 400)
@@ -207,8 +217,23 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             return login_error("Invalid email or password.", 401)
 
         if user["role"] != expected_role:
+            actual_label = ROLE_DISPLAY_NAME.get(user["role"], user["role"])
+            expected_label = ROLE_DISPLAY_NAME.get(expected_role, expected_role)
             return login_error(
-                f"This login portal is for {expected_role} accounts only.", 403
+                f"This email is registered as {actual_label}, not {expected_label}. Please use the {actual_label} Portal to sign in.",
+                403,
+            )
+
+        approval_status = user["approval_status"] if "approval_status" in user.keys() else "approved"
+        if approval_status == "pending":
+            return login_error(
+                f"Your {ROLE_DISPLAY_NAME[expected_role]} account is pending administrator approval. Please wait until an administrator approves your request.",
+                403,
+            )
+        if approval_status == "rejected":
+            return login_error(
+                "Your registration request was declined by an administrator.",
+                403,
             )
 
         user_dict = serialize_user(user)
@@ -232,57 +257,112 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
     # ------------------------------------------------------------------
     @app.route("/")
     def index():
-        if g.user is not None:
-            return redirect(url_for(ROLE_DASHBOARD_ENDPOINT[g.user["role"]]))
-        return render_template("index.html")
+        dashboard_url = (
+            url_for(ROLE_DASHBOARD_ENDPOINT[g.user["role"]])
+            if g.user is not None
+            else None
+        )
+        return render_template("welcome.html", dashboard_url=dashboard_url)
+
+    @app.route("/portals")
+    def portals_page():
+        return render_template("portals.html")
 
     @app.route("/login")
+    @app.route("/citizen/login")
     def citizen_login_page():
         if g.user is not None and g.user["role"] == "citizen":
-            return redirect(url_for(ROLE_DASHBOARD_ENDPOINT[g.user["role"]]))
+            return redirect(url_for("citizen_dashboard"))
+        err_param = request.args.get("error")
+        login_error = (
+            "Invalid email or password. Please check your credentials."
+            if err_param == "invalid"
+            else err_param
+        )
         return render_template(
             "portal_login.html",
             portal_title="Citizen Login",
-            portal_subtitle="Sign in with your Citizen account to submit and track complaints.",
+            portal_subtitle="Sign in with your Citizen account to submit and track civic complaints.",
             login_endpoint=url_for("api_citizen_login"),
+            register_url=url_for("citizen_register_page"),
+            register_label="Create a Citizen account",
             portal_role="citizen",
-            login_error=request.args.get("error") == "invalid",
+            login_error=login_error,
             active_role=getattr(g, "user", None)["role"] if g.user else None,
         )
 
     @app.route("/register")
+    @app.route("/citizen/register")
     def citizen_register_page():
-        if g.user is not None:
-            return redirect(url_for(ROLE_DASHBOARD_ENDPOINT[g.user["role"]]))
+        if g.user is not None and g.user["role"] == "citizen":
+            return redirect(url_for("citizen_dashboard"))
         return render_template("register.html")
 
     @app.route("/admin/login")
     def admin_login_page():
         if g.user is not None and g.user["role"] == "admin":
-            return redirect(url_for(ROLE_DASHBOARD_ENDPOINT[g.user["role"]]))
+            return redirect(url_for("admin_dashboard"))
+        err_param = request.args.get("error")
+        login_error = (
+            "Invalid email or password. Please check your credentials."
+            if err_param == "invalid"
+            else err_param
+        )
         return render_template(
             "portal_login.html",
             portal_title="Administrator Login",
-            portal_subtitle="Restricted access for Civic Connect Administrators.",
+            portal_subtitle="Authorized access for Civic Connect Administrators.",
             login_endpoint=url_for("api_admin_login"),
+            register_url=url_for("admin_register_page"),
+            register_label="Request Administrator account",
             portal_role="admin",
-            login_error=request.args.get("error") == "invalid",
+            login_error=login_error,
             active_role=getattr(g, "user", None)["role"] if g.user else None,
         )
+
+    @app.route("/admin/register")
+    def admin_register_page():
+        if g.user is not None and g.user["role"] == "admin":
+            return redirect(url_for("admin_dashboard"))
+        has_admin = (
+            get_db().execute("SELECT 1 FROM users WHERE role = 'admin' AND approval_status = 'approved' LIMIT 1").fetchone()
+            is not None
+        )
+        return render_template("admin_register.html", has_admin=has_admin)
 
     @app.route("/staff/login")
     def staff_login_page():
         if g.user is not None and g.user["role"] == "staff":
-            return redirect(url_for(ROLE_DASHBOARD_ENDPOINT[g.user["role"]]))
+            return redirect(url_for("staff_dashboard"))
+        err_param = request.args.get("error")
+        login_error = (
+            "Invalid email or password. Please check your credentials."
+            if err_param == "invalid"
+            else err_param
+        )
         return render_template(
             "portal_login.html",
             portal_title="Department Staff Login",
-            portal_subtitle="Sign in with your assigned department credentials.",
+            portal_subtitle="Sign in with your approved department credentials.",
             login_endpoint=url_for("api_staff_login"),
+            register_url=url_for("staff_register_page"),
+            register_label="Register as Department Staff",
             portal_role="staff",
-            login_error=request.args.get("error") == "invalid",
+            login_error=login_error,
             active_role=getattr(g, "user", None)["role"] if g.user else None,
         )
+
+    @app.route("/staff/register")
+    def staff_register_page():
+        if g.user is not None and g.user["role"] == "staff":
+            return redirect(url_for("staff_dashboard"))
+        departments = [
+            dict(row)
+            for row in get_db()
+            .execute("SELECT id, name FROM departments ORDER BY id ASC")
+            .fetchall()
+        ]
+        return render_template("staff_register.html", departments=departments)
 
     @app.route("/logout")
     def logout_page():
@@ -330,12 +410,95 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
                 "SELECT id, name, description FROM departments ORDER BY id ASC"
             ).fetchall()
         ]
+        user_directory = list_admin_users(conn)
         return render_template(
             "admin.html",
             summary=summary,
             complaints=complaints,
             departments=departments,
             categories=ALLOWED_CATEGORIES,
+            user_directory=user_directory,
+        )
+
+    @app.route("/api/admin/users", methods=["GET"])
+    @require_role("admin", is_api=True)
+    def api_admin_list_users():
+        return jsonify(list_admin_users(get_db())), 200
+
+    @app.route("/api/admin/users/<int:user_id>/approve", methods=["POST"])
+    @require_role("admin", is_api=True)
+    def api_admin_approve_user(user_id: int):
+        conn = get_db()
+        try:
+            updated = update_user_approval(conn, user_id, "approved", g.user["id"])
+        except LookupError as exc:
+            return jsonify({"error": str(exc)}), 404
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        return (
+            jsonify(
+                {
+                    "message": f"Approved {ROLE_DISPLAY_NAME[updated['role']]} account for {updated['full_name']}.",
+                    "user": updated,
+                    **list_admin_users(conn),
+                }
+            ),
+            200,
+        )
+
+    @app.route("/api/admin/users/<int:user_id>/reject", methods=["POST"])
+    @require_role("admin", is_api=True)
+    def api_admin_reject_user(user_id: int):
+        conn = get_db()
+        try:
+            updated = update_user_approval(conn, user_id, "rejected", g.user["id"])
+        except LookupError as exc:
+            return jsonify({"error": str(exc)}), 404
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        return (
+            jsonify(
+                {
+                    "message": f"Declined registration request for {updated['full_name']}.",
+                    "user": updated,
+                    **list_admin_users(conn),
+                }
+            ),
+            200,
+        )
+
+    @app.route("/api/admin/admins", methods=["POST"])
+    @require_role("admin", is_api=True)
+    def api_admin_create_admin():
+        payload = _request_data()
+        full_name = _text_value(payload.get("full_name"))
+        email = _text_value(payload.get("email")).lower()
+        password = payload.get("password")
+
+        if not isinstance(password, str):
+            password = ""
+        if len(full_name) < 2 or len(full_name) > 100:
+            return jsonify({"error": "Full name must be between 2 and 100 characters."}), 400
+        if len(email) > 254 or not EMAIL_PATTERN.fullmatch(email):
+            return jsonify({"error": "Please provide a valid email address."}), 400
+        if len(password) < 8 or len(password) > 128:
+            return jsonify({"error": "Administrator password must be between 8 and 128 characters."}), 400
+
+        conn = get_db()
+        try:
+            admin_user = create_approved_admin(conn, full_name, email, password)
+        except FileExistsError as exc:
+            return jsonify({"error": str(exc)}), 409
+
+        return (
+            jsonify(
+                {
+                    "message": f"Administrator account created for {admin_user['email']}.",
+                    "user": admin_user,
+                    **list_admin_users(conn),
+                }
+            ),
+            201,
         )
 
     @app.route("/api/admin/staff", methods=["POST"])
@@ -799,6 +962,99 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
                 }
             ),
             201,
+        )
+
+    @app.route("/api/auth/admin/register", methods=["POST"])
+    def api_register_admin_request():
+        payload = _request_data()
+        full_name = _text_value(payload.get("full_name"))
+        email = _text_value(payload.get("email")).lower()
+        password = payload.get("password")
+        if not isinstance(password, str):
+            password = ""
+
+        if not full_name or not email or not password:
+            return jsonify({"error": "Full name, email, and password are required."}), 400
+        if len(full_name) < 2 or len(full_name) > 100:
+            return jsonify({"error": "Full name must be between 2 and 100 characters."}), 400
+        if len(email) > 254 or not EMAIL_PATTERN.fullmatch(email):
+            return jsonify({"error": "Please provide a valid email address."}), 400
+        if len(password) < 8 or len(password) > 128:
+            return jsonify({"error": "Password must be between 8 and 128 characters long."}), 400
+
+        conn = get_db()
+        try:
+            pending_user = create_pending_role_account(
+                conn, full_name, email, password, role="admin"
+            )
+        except FileExistsError as exc:
+            return jsonify({"error": str(exc)}), 409
+
+        return (
+            jsonify(
+                {
+                    "pending": True,
+                    "message": (
+                        "Administrator registration submitted and is pending approval. "
+                        "An existing administrator must approve your account before you can sign in."
+                    ),
+                    "user": pending_user,
+                }
+            ),
+            202,
+        )
+
+    @app.route("/api/auth/staff/register", methods=["POST"])
+    def api_register_staff_request():
+        payload = _request_data()
+        full_name = _text_value(payload.get("full_name"))
+        email = _text_value(payload.get("email")).lower()
+        password = payload.get("password")
+        raw_department_id = payload.get("department_id")
+        if not isinstance(password, str):
+            password = ""
+
+        if not full_name or not email or not password:
+            return jsonify({"error": "Full name, email, password, and department are required."}), 400
+        if len(full_name) < 2 or len(full_name) > 100:
+            return jsonify({"error": "Full name must be between 2 and 100 characters."}), 400
+        if len(email) > 254 or not EMAIL_PATTERN.fullmatch(email):
+            return jsonify({"error": "Please provide a valid email address."}), 400
+        if len(password) < 8 or len(password) > 128:
+            return jsonify({"error": "Password must be between 8 and 128 characters long."}), 400
+
+        try:
+            department_id = int(raw_department_id)
+        except (TypeError, ValueError):
+            return jsonify({"error": "Please select a valid department."}), 400
+
+        conn = get_db()
+        try:
+            pending_user = create_pending_role_account(
+                conn,
+                full_name,
+                email,
+                password,
+                role="staff",
+                department_id=department_id,
+            )
+        except FileExistsError as exc:
+            return jsonify({"error": str(exc)}), 409
+        except LookupError as exc:
+            return jsonify({"error": str(exc)}), 404
+
+        return (
+            jsonify(
+                {
+                    "pending": True,
+                    "message": (
+                        f"Department Staff registration for {pending_user['department_name']} submitted "
+                        "and is pending administrator approval. Once approved, you can sign in with your registered email and password."
+                    ),
+                    "user": pending_user,
+                }
+            ),
+            202,
         )
 
     @app.route("/api/auth/login", methods=["POST"])

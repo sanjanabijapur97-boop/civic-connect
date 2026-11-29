@@ -110,7 +110,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     label: "Complaints",
                     data: [chartCanvas.dataset.pending, chartCanvas.dataset.assigned,
                         chartCanvas.dataset.progress, chartCanvas.dataset.resolved].map(Number),
-                    backgroundColor: ["#d97706", "#0284c7", "#1d4ed8", "#059669"],
+                    backgroundColor: ["#FFB9A7", "#9B8CE8", "#1E5B55", "#52B788"],
                     borderRadius: 6,
                     maxBarThickness: 54,
                 }],
@@ -133,6 +133,94 @@ document.addEventListener("DOMContentLoaded", () => {
     const staffCreateForm = document.getElementById("staff-create-form");
     const staffAccountAlert = document.getElementById("staff-account-alert");
     const staffCreateButton = document.getElementById("staff-create-submit");
+    const adminCreateForm = document.getElementById("admin-create-form");
+    const adminAccountAlert = document.getElementById("admin-account-alert");
+    const adminCreateButton = document.getElementById("admin-create-submit");
+    const pendingUsersTbody = document.getElementById("pending-users-tbody");
+    const authorizedUsersTbody = document.getElementById("authorized-users-tbody");
+    const userApprovalAlert = document.getElementById("user-approval-alert");
+
+    function renderTeamTables(pendingRequests, authorizedAccounts) {
+        if (pendingUsersTbody) {
+            pendingUsersTbody.innerHTML = pendingRequests.length
+                ? pendingRequests
+                      .map(
+                          (u) => `
+                        <tr data-user-id="${u.id}">
+                            <td>
+                                <div class="table-title">${escapeHtml(u.full_name)}</div>
+                                <div class="table-sub">${escapeHtml(u.email)} &middot; ${escapeHtml(u.user_uid)}</div>
+                            </td>
+                            <td><span class="role-tag role-${escapeHtml(u.role)}">${escapeHtml(u.role.toUpperCase())}</span></td>
+                            <td>${escapeHtml(u.department_name || "All / Admin")}</td>
+                            <td>
+                                <div class="table-actions">
+                                    <button type="button" class="btn btn-success btn-sm approve-user-btn" data-user-id="${u.id}">Approve</button>
+                                    <button type="button" class="btn btn-outline btn-sm reject-user-btn" data-user-id="${u.id}">Reject</button>
+                                </div>
+                            </td>
+                        </tr>
+                    `
+                      )
+                      .join("")
+                : `<tr><td colspan="4" class="empty-cell">No pending administrator or staff requests.</td></tr>`;
+        }
+
+        if (authorizedUsersTbody) {
+            authorizedUsersTbody.innerHTML = authorizedAccounts.length
+                ? authorizedAccounts
+                      .map(
+                          (m) => `
+                        <tr>
+                            <td>
+                                <div class="table-title">${escapeHtml(m.full_name)}</div>
+                                <div class="table-sub">${escapeHtml(m.email)} &middot; ${escapeHtml(m.user_uid)}</div>
+                            </td>
+                            <td><span class="role-tag role-${escapeHtml(m.role)}">${escapeHtml(m.role.toUpperCase())}</span></td>
+                            <td>${escapeHtml(m.department_name || "Platform-Wide")}</td>
+                        </tr>
+                    `
+                      )
+                      .join("")
+                : `<tr><td colspan="3" class="empty-cell">No authorized team accounts found.</td></tr>`;
+        }
+    }
+
+    async function refreshTeamTables() {
+        const res = await fetch("/api/admin/users");
+        if (!res.ok) return;
+        const data = await res.json();
+        renderTeamTables(data.pending_requests || [], data.authorized_accounts || []);
+    }
+
+    if (pendingUsersTbody) {
+        pendingUsersTbody.addEventListener("click", async (event) => {
+            const approveBtn = event.target.closest(".approve-user-btn");
+            const rejectBtn = event.target.closest(".reject-user-btn");
+            const btn = approveBtn || rejectBtn;
+            if (!btn) return;
+
+            const userId = btn.dataset.userId;
+            const action = approveBtn ? "approve" : "reject";
+            btn.disabled = true;
+            try {
+                const response = await fetch(`/api/admin/users/${userId}/${action}`, {
+                    method: "POST",
+                });
+                const data = await response.json();
+                if (!response.ok) {
+                    showAlert(userApprovalAlert, data.error || "Action failed.", "error");
+                    return;
+                }
+                showAlert(userApprovalAlert, data.message || "Account updated.", "success");
+                renderTeamTables(data.pending_requests || [], data.authorized_accounts || []);
+            } catch (_err) {
+                showAlert(userApprovalAlert, "Network error while updating user.", "error");
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    }
 
     if (staffCreateForm) {
         staffCreateForm.addEventListener("submit", async (event) => {
@@ -153,10 +241,38 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
                 showAlert(staffAccountAlert, `${data.message} Sign-in email: ${data.user.email}.`, "success");
                 staffCreateForm.reset();
+                await refreshTeamTables();
             } catch (_error) {
                 showAlert(staffAccountAlert, "Network error while creating staff account.", "error");
             } finally {
                 if (staffCreateButton) staffCreateButton.disabled = false;
+            }
+        });
+    }
+
+    if (adminCreateForm) {
+        adminCreateForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            if (adminCreateButton) adminCreateButton.disabled = true;
+            try {
+                const payload = Object.fromEntries(new FormData(adminCreateForm).entries());
+                const response = await fetch(adminCreateForm.dataset.endpoint, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                });
+                const data = await response.json();
+                if (!response.ok) {
+                    showAlert(adminAccountAlert, data.error || "Could not create administrator.", "error");
+                    return;
+                }
+                showAlert(adminAccountAlert, data.message || "Administrator created.", "success");
+                adminCreateForm.reset();
+                renderTeamTables(data.pending_requests || [], data.authorized_accounts || []);
+            } catch (_error) {
+                showAlert(adminAccountAlert, "Network error while creating administrator.", "error");
+            } finally {
+                if (adminCreateButton) adminCreateButton.disabled = false;
             }
         });
     }

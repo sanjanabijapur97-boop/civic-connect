@@ -122,24 +122,25 @@ def create_department_staff(
     password: str,
     department_id: int,
 ) -> dict:
-    """Create a staff login bound to one department and return its safe user record."""
+    """Create an approved staff login bound to one department and return its safe record."""
+    normalized_email = email.strip().lower()
     department = conn.execute(
         "SELECT id FROM departments WHERE id = ?", (department_id,)
     ).fetchone()
     if department is None:
         raise LookupError("Selected department does not exist.")
-    if get_user_by_email(conn, email) is not None:
+    if get_user_by_email(conn, normalized_email) is not None:
         raise FileExistsError("An account with this email already exists.")
 
     cursor = conn.execute(
         """
-        INSERT INTO users (user_uid, full_name, email, password_hash, role, department_id)
-        VALUES (?, ?, ?, ?, 'staff', ?)
+        INSERT INTO users (user_uid, full_name, email, password_hash, role, department_id, approval_status)
+        VALUES (?, ?, ?, ?, 'staff', ?, 'approved')
         """,
         (
             generate_unique_user_id(conn, "staff"),
-            full_name,
-            email,
+            full_name.strip(),
+            normalized_email,
             generate_password_hash(password),
             department_id,
         ),
@@ -148,8 +149,128 @@ def create_department_staff(
     return serialize_user(get_user_by_id(conn, cursor.lastrowid))
 
 
+def create_approved_admin(
+    conn: sqlite3.Connection,
+    full_name: str,
+    email: str,
+    password: str,
+) -> dict:
+    """Create an approved administrator account on behalf of an existing admin."""
+    normalized_email = email.strip().lower()
+    if get_user_by_email(conn, normalized_email) is not None:
+        raise FileExistsError("An account with this email already exists.")
+
+    cursor = conn.execute(
+        """
+        INSERT INTO users (user_uid, full_name, email, password_hash, role, department_id, approval_status)
+        VALUES (?, ?, ?, ?, 'admin', NULL, 'approved')
+        """,
+        (
+            generate_unique_user_id(conn, "admin"),
+            full_name.strip(),
+            normalized_email,
+            generate_password_hash(password),
+        ),
+    )
+    conn.commit()
+    return serialize_user(get_user_by_id(conn, cursor.lastrowid))
+
+
+def create_pending_role_account(
+    conn: sqlite3.Connection,
+    full_name: str,
+    email: str,
+    password: str,
+    role: str,
+    department_id: Optional[int] = None,
+) -> dict:
+    """Create a pending Admin or Department Staff registration awaiting admin approval."""
+    if role not in ("admin", "staff"):
+        raise ValueError("Pending registration is only for admin or staff roles.")
+
+    normalized_email = email.strip().lower()
+    if get_user_by_email(conn, normalized_email) is not None:
+        raise FileExistsError("An account with this email already exists.")
+
+    resolved_dept_id = None
+    if role == "staff":
+        if department_id is None:
+            raise ValueError("Please select a department.")
+        dept = conn.execute(
+            "SELECT id FROM departments WHERE id = ?", (department_id,)
+        ).fetchone()
+        if dept is None:
+            raise LookupError("Selected department does not exist.")
+        resolved_dept_id = dept["id"]
+
+    cursor = conn.execute(
+        """
+        INSERT INTO users (user_uid, full_name, email, password_hash, role, department_id, approval_status)
+        VALUES (?, ?, ?, ?, ?, ?, 'pending')
+        """,
+        (
+            generate_unique_user_id(conn, role),
+            full_name.strip(),
+            normalized_email,
+            generate_password_hash(password),
+            role,
+            resolved_dept_id,
+        ),
+    )
+    conn.commit()
+    return serialize_user(get_user_by_id(conn, cursor.lastrowid))
+
+
+def list_admin_users(conn: sqlite3.Connection) -> dict:
+    """Return pending admin/staff requests and authorized admin/staff accounts."""
+    rows = conn.execute(
+        """
+        SELECT u.*, d.name AS department_name
+        FROM users u
+        LEFT JOIN departments d ON d.id = u.department_id
+        WHERE u.role IN ('admin', 'staff')
+        ORDER BY
+            CASE u.approval_status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,
+            u.created_at DESC,
+            u.id DESC
+        """
+    ).fetchall()
+    serialized = [serialize_user(row) for row in rows]
+    return {
+        "pending_requests": [u for u in serialized if u["approval_status"] == "pending"],
+        "authorized_accounts": [u for u in serialized if u["approval_status"] == "approved"],
+    }
+
+
+def update_user_approval(
+    conn: sqlite3.Connection,
+    user_id: int,
+    new_status: str,
+    acting_admin_id: int,
+) -> dict:
+    """Approve or reject a pending admin or staff account."""
+    if new_status not in ("approved", "rejected"):
+        raise ValueError("Invalid approval status.")
+
+    target = get_user_by_id(conn, user_id)
+    if target is None:
+        raise LookupError("User account not found.")
+    if target["role"] not in ("admin", "staff"):
+        raise ValueError("Only administrator or department staff accounts require approval.")
+    if target["id"] == acting_admin_id and new_status == "rejected":
+        raise ValueError("You cannot reject your own active administrator account.")
+
+    conn.execute(
+        "UPDATE users SET approval_status = ? WHERE id = ?",
+        (new_status, user_id),
+    )
+    conn.commit()
+    return serialize_user(get_user_by_id(conn, user_id))
+
+
 def serialize_user(row: sqlite3.Row) -> dict:
     """Convert a SQLite user row to a safe dictionary without password_hash."""
+    keys = row.keys()
     return {
         "id": row["id"],
         "user_uid": row["user_uid"],
@@ -158,6 +279,7 @@ def serialize_user(row: sqlite3.Row) -> dict:
         "role": row["role"],
         "department_id": row["department_id"],
         "department_name": row["department_name"],
+        "approval_status": row["approval_status"] if "approval_status" in keys else "approved",
         "created_at": row["created_at"],
     }
 
@@ -651,6 +773,19 @@ def resolve_complaint(
     return get_complaint_detail(conn, complaint_id)
 
 
+def _ensure_user_approval_column(conn: sqlite3.Connection) -> None:
+    """Safely add approval_status to existing users table without altering existing accounts."""
+    cols = {
+        row["name"]
+        for row in conn.execute("PRAGMA table_info(users)").fetchall()
+    }
+    if "approval_status" not in cols:
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved' "
+            "CHECK (approval_status IN ('approved', 'pending', 'rejected'));"
+        )
+
+
 def _ensure_location_columns(conn: sqlite3.Connection) -> None:
     """Safely add latitude and longitude columns to complaints if missing."""
     cols = {
@@ -786,7 +921,7 @@ def _seed_defaults(conn: sqlite3.Connection) -> None:
             )
         else:
             conn.execute(
-                "UPDATE users SET password_hash = ? WHERE id = ?",
+                "UPDATE users SET password_hash = ?, approval_status = 'approved' WHERE id = ?",
                 (generate_password_hash(admin_password), existing_admin["id"]),
             )
 
@@ -838,7 +973,7 @@ def _seed_defaults(conn: sqlite3.Connection) -> None:
                     f"Configured staff email {configured_email} is already used by another account."
                 )
             conn.execute(
-                "UPDATE users SET password_hash = ? WHERE id = ?",
+                "UPDATE users SET password_hash = ?, approval_status = 'approved' WHERE id = ?",
                 (generate_password_hash(configured_password), existing["id"]),
             )
             continue
@@ -865,6 +1000,7 @@ def init_db(db_path: str) -> None:
     try:
         schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
         conn.executescript(schema_sql)
+        _ensure_user_approval_column(conn)
         _migrate_complaints_schema_if_needed(conn)
         _seed_defaults(conn)
         conn.commit()

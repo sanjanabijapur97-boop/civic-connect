@@ -15,6 +15,9 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('citizen', 'admin', 'staff')),
     department_id INTEGER,
+    approval_status TEXT NOT NULL DEFAULT 'approved' CHECK (
+        approval_status IN ('approved', 'pending', 'rejected')
+    ),
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE SET NULL
 );
