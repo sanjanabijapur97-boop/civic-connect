@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+
+{% block title %}My Complaints - Civic Connect{% endblock %}
+
+{% block head %}
+<link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+>
+{% endblock %}
+
+{% block content %}
+<section class="page-header card">
+    <div>
+        <span class="role-tag role-citizen">CITIZEN PORTAL</span>
+        <h1>My Complaints</h1>
+        <p class="subtitle">Track every complaint you have submitted, its location, status, and department updates.</p>
+    </div>
+    <div class="header-actions">
+        <a href="{{ url_for('citizen_dashboard') }}#create" class="btn btn-primary">+ Create Complaint</a>
+    </div>
+</section>
+
+<section class="card filter-bar">
+    <div class="filter-controls" data-api-url="{{ url_for('api_list_citizen_complaints') }}">
+        <div class="form-group">
+            <label for="filter-status">Status</label>
+            <select id="filter-status">
+                <option value="">All Statuses</option>
+                <option value="Pending Review">Pending Review</option>
+                <option value="Assigned">Assigned</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Resolved">Resolved</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="filter-category">Category</label>
+            <select id="filter-category">
+                <option value="">All Categories</option>
+                {% for cat in categories %}
+                    <option value="{{ cat }}">{{ cat }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="filter-summary">
+            Showing <strong id="visible-count">{{ complaints | length }}</strong> complaint(s)
+        </div>
+    </div>
+</section>
+
+<section id="my-complaints-container" class="complaints-grid">
+    {% if complaints %}
+        {% for item in complaints %}
+            <article class="card complaint-card">
+                <div class="complaint-top-meta">
+                    <span class="complaint-code">{{ item.complaint_code }}</span>
+                    <span class="status-badge status-{{ item.status | lower | replace(' ', '-') }}">{{ item.status }}</span>
+                </div>
+                <h2>{{ item.title }}</h2>
+                <div class="complaint-meta-line">
+                    <span class="category-chip">{{ item.category }}</span>
+                    <span>{{ item.location_text }}</span>
+                </div>
+
+                {% if item.latitude is not none and item.longitude is not none %}
+                    <div class="coords-row">
+                        <span class="coords-inline">
+                            Lat: {{ "%.5f" | format(item.latitude) }}, Lng: {{ "%.5f" | format(item.longitude) }}
+                        </span>
+                        <a
+                            href="https://www.openstreetmap.org/?mlat={{ item.latitude }}&mlon={{ item.longitude }}#map=17/{{ item.latitude }}/{{ item.longitude }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="btn btn-outline btn-sm"
+                        >
+                            View on Map
+                        </a>
+                    </div>
+                {% endif %}
+
+                <p class="complaint-desc">{{ item.description }}</p>
+
+                {% if item.photo_url %}
+                    <div class="complaint-thumb">
+                        <img src="{{ item.photo_url }}" alt="Complaint evidence for {{ item.complaint_code }}">
+                    </div>
+                {% endif %}
+
+                <div class="complaint-footer">
+                    <span>Department: <strong>{{ item.department_name or "Pending Assignment" }}</strong></span>
+                    <span>Updated: {{ (item.latest_update_at or item.updated_at)[:16] }}</span>
+                </div>
+                {% if item.latest_update_note %}
+                    <p class="latest-update-line">
+                        <strong>Latest Update:</strong> {{ item.latest_update_note }}
+                    </p>
+                {% endif %}
+                {% if item.resolution_note %}
+                    <div class="resolution-box">
+                        <strong>Resolution Note:</strong> {{ item.resolution_note }}
+                    </div>
+                {% endif %}
+                <div class="card-actions">
+                    <button
+                        type="button"
+                        class="btn btn-secondary btn-sm citizen-history-btn"
+                        data-complaint-id="{{ item.id }}"
+                    >
+                        View Status History
+                    </button>
+                </div>
+            </article>
+        {% endfor %}
+    {% else %}
+        <div class="card empty-state">
+            <h2>No complaints submitted yet</h2>
+            <p class="subtitle">Once you submit a complaint, it will appear here with its tracking ID, location, and status.</p>
+            <a href="{{ url_for('citizen_dashboard') }}#create" class="btn btn-primary">Create Your First Complaint</a>
+        </div>
+    {% endif %}
+</section>
+
+{% include "_citizen_detail_modal.html" %}
+{% endblock %}
+
+{% block scripts %}
+<script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+></script>
+<script src="{{ url_for('static', filename='js/citizen.js') }}"></script>
+{% endblock %}

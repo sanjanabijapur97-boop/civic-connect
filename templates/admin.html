@@ -1,0 +1,418 @@
+{% extends "base.html" %}
+
+{% block title %}Administrator Dashboard - Civic Connect{% endblock %}
+
+{% block head %}
+<link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+>
+{% endblock %}
+
+{% block content %}
+<section class="dashboard-header card">
+    <div class="profile-banner">
+        <div class="profile-avatar admin-avatar" aria-hidden="true">A</div>
+        <div class="profile-meta">
+            <span class="role-tag role-admin">ADMINISTRATOR PORTAL</span>
+            <h1>{{ current_user.full_name }}</h1>
+            <p class="profile-details">
+                <span><strong>Admin ID:</strong> {{ current_user.user_uid }}</span>
+                <span>&middot;</span>
+                <span><strong>Email:</strong> {{ current_user.email }}</span>
+            </p>
+        </div>
+    </div>
+</section>
+
+<section class="summary-grid" aria-label="Administrator complaint summary">
+    <div class="card stat-card">
+        <span class="stat-label">Total Complaints</span>
+        <strong id="admin-stat-total" class="stat-value">{{ summary.total }}</strong>
+    </div>
+    <div class="card stat-card stat-pending">
+        <span class="stat-label">Pending Review</span>
+        <strong id="admin-stat-pending-review" class="stat-value">{{ summary.pending_review }}</strong>
+    </div>
+    <div class="card stat-card stat-progress">
+        <span class="stat-label">In Progress</span>
+        <strong id="admin-stat-in-progress" class="stat-value">{{ summary.in_progress }}</strong>
+    </div>
+    <div class="card stat-card stat-resolved">
+        <span class="stat-label">Resolved</span>
+        <strong id="admin-stat-resolved" class="stat-value">{{ summary.resolved }}</strong>
+    </div>
+</section>
+
+<section class="card status-chart-card" aria-labelledby="status-chart-title">
+    <div class="section-head">
+        <div>
+            <h2 id="status-chart-title">Complaint Status Overview</h2>
+            <p class="subtitle">Current platform totals by workflow status.</p>
+        </div>
+    </div>
+    <div class="status-chart-wrap">
+        <canvas id="admin-status-chart" role="img" aria-label="Complaint totals by status"
+            data-pending="{{ summary.pending_review }}"
+            data-assigned="{{ summary.assigned }}"
+            data-progress="{{ summary.in_progress }}"
+            data-resolved="{{ summary.resolved }}"></canvas>
+    </div>
+    <p class="chart-text-summary">
+        Pending Review: <strong id="chart-pending">{{ summary.pending_review }}</strong>
+        <span aria-hidden="true">&middot;</span>
+        Assigned: <strong id="chart-assigned">{{ summary.assigned }}</strong>
+        <span aria-hidden="true">&middot;</span>
+        In Progress: <strong id="chart-progress">{{ summary.in_progress }}</strong>
+        <span aria-hidden="true">&middot;</span>
+        Resolved: <strong id="chart-resolved">{{ summary.resolved }}</strong>
+    </p>
+</section>
+
+<section class="card" aria-labelledby="manage-users-title">
+    <div class="section-head">
+        <div>
+            <h2 id="manage-users-title">Manage Pending Requests &amp; Authorized Team</h2>
+            <p class="subtitle">Approve or decline pending staff/administrator registrations, and view active accounts.</p>
+        </div>
+    </div>
+    <div id="user-approval-alert" class="alert hidden" role="alert"></div>
+
+    <div class="team-management-grid">
+        <div>
+            <h3 class="subsection-title">Pending Approval Requests</h3>
+            <div class="table-responsive">
+                <table class="complaints-table">
+                    <thead>
+                        <tr>
+                            <th>Name &amp; Email</th>
+                            <th>Role</th>
+                            <th>Department</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pending-users-tbody">
+                        {% if user_directory.pending_requests %}
+                            {% for req_user in user_directory.pending_requests %}
+                                <tr data-user-id="{{ req_user.id }}">
+                                    <td>
+                                        <div class="table-title">{{ req_user.full_name }}</div>
+                                        <div class="table-sub">{{ req_user.email }} &middot; {{ req_user.user_uid }}</div>
+                                    </td>
+                                    <td><span class="role-tag role-{{ req_user.role }}">{{ req_user.role | upper }}</span></td>
+                                    <td>{{ req_user.department_name or "All / Admin" }}</td>
+                                    <td>
+                                        <div class="table-actions">
+                                            <button type="button" class="btn btn-success btn-sm approve-user-btn" data-user-id="{{ req_user.id }}">Approve</button>
+                                            <button type="button" class="btn btn-outline btn-sm reject-user-btn" data-user-id="{{ req_user.id }}">Reject</button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="4" class="empty-cell">No pending administrator or staff requests.</td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div>
+            <h3 class="subsection-title">Authorized Staff &amp; Administrators</h3>
+            <div class="table-responsive">
+                <table class="complaints-table">
+                    <thead>
+                        <tr>
+                            <th>Name &amp; Email</th>
+                            <th>Role</th>
+                            <th>Department</th>
+                        </tr>
+                    </thead>
+                    <tbody id="authorized-users-tbody">
+                        {% for member in user_directory.authorized_accounts %}
+                            <tr>
+                                <td>
+                                    <div class="table-title">{{ member.full_name }}</div>
+                                    <div class="table-sub">{{ member.email }} &middot; {{ member.user_uid }}</div>
+                                </td>
+                                <td><span class="role-tag role-{{ member.role }}">{{ member.role | upper }}</span></td>
+                                <td>{{ member.department_name or "Platform-Wide" }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</section>
+
+<div class="dual-form-grid">
+    <section class="card" aria-labelledby="create-staff-title">
+        <div class="section-head">
+            <div>
+                <h2 id="create-staff-title">Create Department Staff Account</h2>
+                <p class="subtitle">Directly create an approved staff login linked to a department.</p>
+            </div>
+        </div>
+        <div id="staff-account-alert" class="alert hidden" role="alert"></div>
+        <form id="staff-create-form" data-endpoint="{{ url_for('api_admin_create_staff') }}">
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="staff-account-name">Staff member name *</label>
+                    <input id="staff-account-name" name="full_name" type="text" required minlength="2" maxlength="100" autocomplete="name">
+                </div>
+                <div class="form-group">
+                    <label for="staff-account-email">Work email *</label>
+                    <input id="staff-account-email" name="email" type="email" required maxlength="254" autocomplete="email">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="staff-account-department">Department *</label>
+                    <select id="staff-account-department" name="department_id" required>
+                        <option value="">Select department</option>
+                        {% for dept in departments %}
+                            <option value="{{ dept.id }}">{{ dept.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="staff-account-password">Staff password *</label>
+                    <input id="staff-account-password" name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password">
+                </div>
+            </div>
+            <div class="form-actions">
+                <button id="staff-create-submit" type="submit" class="btn btn-primary">Create Staff Account</button>
+            </div>
+        </form>
+    </section>
+
+    <section class="card" aria-labelledby="create-admin-title">
+        <div class="section-head">
+            <div>
+                <h2 id="create-admin-title">Create Additional Administrator</h2>
+                <p class="subtitle">Authorize another administrator account directly from your active session.</p>
+            </div>
+        </div>
+        <div id="admin-account-alert" class="alert hidden" role="alert"></div>
+        <form id="admin-create-form" data-endpoint="{{ url_for('api_admin_create_admin') }}">
+            <div class="form-group">
+                <label for="admin-account-name">Administrator name *</label>
+                <input id="admin-account-name" name="full_name" type="text" required minlength="2" maxlength="100" autocomplete="name">
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="admin-account-email">Work email *</label>
+                    <input id="admin-account-email" name="email" type="email" required maxlength="254" autocomplete="email">
+                </div>
+                <div class="form-group">
+                    <label for="admin-account-password">Administrator password *</label>
+                    <input id="admin-account-password" name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password">
+                </div>
+            </div>
+            <div class="form-actions">
+                <button id="admin-create-submit" type="submit" class="btn btn-primary">Create Administrator</button>
+            </div>
+        </form>
+    </section>
+</div>
+
+<section class="card filter-bar">
+    <div class="admin-filter-controls" data-api-url="{{ url_for('api_admin_list_complaints') }}">
+        <div class="form-group">
+            <label for="admin-search">Search</label>
+            <input
+                type="search"
+                id="admin-search"
+                placeholder="Search ID, title, location, or citizen..."
+            >
+        </div>
+
+        <div class="form-group">
+            <label for="admin-filter-category">Category</label>
+            <select id="admin-filter-category">
+                <option value="">All Categories</option>
+                {% for cat in categories %}
+                    <option value="{{ cat }}">{{ cat }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="admin-filter-status">Status</label>
+            <select id="admin-filter-status">
+                <option value="">All Statuses</option>
+                <option value="Pending Review">Pending Review</option>
+                <option value="Assigned">Assigned</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Resolved">Resolved</option>
+            </select>
+        </div>
+
+        <div class="filter-summary">
+            Showing <strong id="admin-visible-count">{{ complaints | length }}</strong> complaint(s)
+        </div>
+    </div>
+</section>
+
+<section class="card">
+    <div class="section-head">
+        <div>
+            <h2>All Citizen Complaints</h2>
+            <p class="subtitle">Review submitted complaints and assign each one to the responsible department.</p>
+        </div>
+    </div>
+
+    <div id="admin-global-alert" class="alert hidden" role="alert"></div>
+
+    <div class="table-responsive">
+        <table class="complaints-table">
+            <thead>
+                <tr>
+                    <th>Complaint ID</th>
+                    <th>Title &amp; Location</th>
+                    <th>Category</th>
+                    <th>Citizen</th>
+                    <th>Status</th>
+                    <th>Department</th>
+                    <th>Submitted</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="admin-complaints-tbody">
+                {% if complaints %}
+                    {% for item in complaints %}
+                        <tr data-complaint-id="{{ item.id }}">
+                            <td><span class="complaint-code">{{ item.complaint_code }}</span></td>
+                            <td>
+                                <div class="table-title">{{ item.title }}</div>
+                                <div class="table-sub">{{ item.location_text }}</div>
+                            </td>
+                            <td><span class="category-chip">{{ item.category }}</span></td>
+                            <td>
+                                <div>{{ item.citizen_name }}</div>
+                                <div class="table-sub">{{ item.citizen_uid }}</div>
+                            </td>
+                            <td>
+                                <span class="status-badge status-{{ item.status | lower | replace(' ', '-') }}">
+                                    {{ item.status }}
+                                </span>
+                            </td>
+                            <td>{{ item.department_name or "Unassigned" }}</td>
+                            <td class="table-sub">{{ item.created_at[:16] }}</td>
+                            <td>
+                                <button
+                                    type="button"
+                                    class="btn btn-primary btn-sm review-complaint-btn"
+                                    data-complaint-id="{{ item.id }}"
+                                >
+                                    Review / Assign
+                                </button>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="8" class="empty-cell">No citizen complaints have been submitted yet.</td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<div id="review-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-dialog card">
+        <div class="modal-header">
+            <div>
+                <span id="modal-complaint-code" class="complaint-code"></span>
+                <span id="modal-status-badge" class="status-badge"></span>
+                <h2 id="modal-title">Complaint Details</h2>
+            </div>
+            <button id="close-modal-btn" type="button" class="btn btn-outline btn-sm">Close</button>
+        </div>
+
+        <div id="modal-alert" class="alert hidden" role="alert"></div>
+
+        <div class="detail-meta-grid">
+            <div><strong>Category:</strong> <span id="modal-category"></span></div>
+            <div><strong>Submitted:</strong> <span id="modal-created-at"></span></div>
+            <div><strong>Location:</strong> <span id="modal-location"></span></div>
+            <div><strong>Coordinates:</strong> <span id="modal-coordinates" class="coords-inline"></span></div>
+            <div><strong>Citizen:</strong> <span id="modal-citizen"></span></div>
+            <div><strong>Assigned Department:</strong> <span id="modal-department"></span></div>
+        </div>
+
+        <div id="admin-modal-map-block" class="detail-block hidden">
+            <div class="section-head">
+                <h3>Pinned Map Location</h3>
+                <a
+                    id="admin-view-on-map"
+                    href="#"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-outline btn-sm"
+                >
+                    View on Map
+                </a>
+            </div>
+            <div id="admin-detail-map" class="detail-map" aria-label="Complaint location map"></div>
+        </div>
+
+        <div class="detail-block">
+            <h3>Description</h3>
+            <p id="modal-description"></p>
+        </div>
+
+        <div id="modal-image-block" class="detail-block hidden">
+            <h3>Uploaded Photo</h3>
+            <img id="modal-image" class="modal-image" alt="Complaint photo evidence">
+        </div>
+
+        <form id="assign-department-form" class="assign-box">
+            <h3>Assign to Department</h3>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="assign-department-id">Department *</label>
+                    <select id="assign-department-id" name="department_id" required>
+                        <option value="">Select department</option>
+                        {% for dept in departments %}
+                            <option value="{{ dept.id }}">{{ dept.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="assign-notes">Assignment Note (optional)</label>
+                    <input
+                        type="text"
+                        id="assign-notes"
+                        name="notes"
+                        maxlength="300"
+                        placeholder="e.g. Prioritize inspection near main intersection"
+                    >
+                </div>
+            </div>
+            <div class="form-actions">
+                <button id="assign-submit-btn" type="submit" class="btn btn-primary">Assign Department</button>
+            </div>
+        </form>
+
+        <div class="detail-block">
+            <h3>Status History</h3>
+            <ul id="modal-history-list" class="history-list"></ul>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="{{ url_for('static', filename='js/admin.js') }}"></script>
+{% endblock %}

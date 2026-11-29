@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block title %}Civic Connect - Welcome{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <h1>Civic Connect</h1>
+    <p>Intelligent Civic Complaint Management Platform. Select your portal below to continue.</p>
+</section>
+
+<section class="portal-grid">
+    <div class="card">
+        <h2>Citizen Portal</h2>
+        <p>Register a new citizen account or sign in to submit and track civic complaints.</p>
+        <div class="card-actions">
+            <a class="btn btn-primary" href="{{ url_for('citizen_login_page') }}">Citizen Login</a>
+            <a class="btn btn-secondary" href="{{ url_for('citizen_register_page') }}">Register</a>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Administrator Portal</h2>
+        <p>Restricted access for Administrators to review complaints and assign them to departments.</p>
+        <div class="card-actions">
+            <a class="btn btn-primary" href="{{ url_for('admin_login_page') }}">Administrator Login</a>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Department Staff Portal</h2>
+        <p>Sign in with your department credentials to view assigned complaints and resolve issues.</p>
+        <div class="card-actions">
+            <a class="btn btn-primary" href="{{ url_for('staff_login_page') }}">Department Staff Login</a>
+        </div>
+    </div>
+</section>
+{% endblock %}

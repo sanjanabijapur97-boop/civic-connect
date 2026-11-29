@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block title %}Choose Your Portal - Civic Connect{% endblock %}
+
+{% block content %}
+<section class="hero portal-hero">
+    <span class="role-tag role-citizen">STEP 2 &middot; CHOOSE YOUR PORTAL</span>
+    <h1>Select Your Civic Connect Portal</h1>
+    <p>Each role has its own dedicated sign-in, registration flow, and dashboard workspace.</p>
+</section>
+
+<section class="portal-grid">
+    <article class="card portal-card portal-card-citizen">
+        <div class="portal-icon portal-icon-citizen" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+                <circle cx="16" cy="10" r="5" stroke="currentColor" stroke-width="2"/>
+                <path d="M6.5 26c1.5-5 5.3-7.5 9.5-7.5s8 2.5 9.5 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+        </div>
+        <h2>Citizen Portal</h2>
+        <p>Submit civic complaints with photos and map pins, and track live status updates and resolution notes.</p>
+        <div class="portal-card-actions">
+            <a class="btn btn-primary portal-transition-link" href="{{ url_for('citizen_login_page') }}">Citizen Login</a>
+            <a class="btn btn-secondary portal-transition-link" href="{{ url_for('citizen_register_page') }}">Register</a>
+        </div>
+    </article>
+
+    <article class="card portal-card portal-card-admin">
+        <div class="portal-icon portal-icon-admin" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+                <path d="M16 4l9 4v7c0 6.2-3.9 10.9-9 13-5.1-2.1-9-6.8-9-13V8l9-4z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+                <path d="M12.5 16l2.4 2.4 4.8-4.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+        </div>
+        <h2>Administrator Portal</h2>
+        <p>Review incoming complaints, assign departments, monitor analytics, and authorize staff or admin requests.</p>
+        <div class="portal-card-actions">
+            <a class="btn btn-primary portal-transition-link" href="{{ url_for('admin_login_page') }}">Administrator Login</a>
+            <a class="btn btn-outline portal-transition-link" href="{{ url_for('admin_register_page') }}">Request Access</a>
+        </div>
+    </article>
+
+    <article class="card portal-card portal-card-staff">
+        <div class="portal-icon portal-icon-staff" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+                <rect x="6" y="10" width="20" height="16" rx="3" stroke="currentColor" stroke-width="2"/>
+                <path d="M12 10V7.5A1.5 1.5 0 0113.5 6h5A1.5 1.5 0 0120 7.5V10M6 16h20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+        </div>
+        <h2>Department Staff Portal</h2>
+        <p>View complaints assigned to your department, start field work, and record official resolution notes.</p>
+        <div class="portal-card-actions">
+            <a class="btn btn-primary portal-transition-link" href="{{ url_for('staff_login_page') }}">Department Staff Login</a>
+            <a class="btn btn-outline portal-transition-link" href="{{ url_for('staff_register_page') }}">Register Staff</a>
+        </div>
+    </article>
+</section>
+
+<div class="portal-back-row">
+    <a href="{{ url_for('index') }}" class="back-link">&larr; Back to Welcome Screen</a>
+</div>
+{% endblock %}
